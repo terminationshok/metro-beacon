@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Metro Beacon</title>
+<link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+<section id="bay-events" aria-label="Metro Beacon event dashboard">
+  <header class="masthead">
+    <div><strong>Metro Beacon</strong><span class="header-divider"></span><span class="current"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg> San Francisco · 53° · Cloudy</span></div>
+    <span class="date">Wed, Dec 23, 2026</span>
+  </header>
+  <div class="events-grid">
+    <article class="event storm">
+      <div class="face front">
+      <div class="event-type"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/></svg> Weather</div>
+      <div class="event-copy"><h2>Pacific storms rolling in</h2><p>Rain Thursday–Saturday. A possible break Sunday.</p></div>
+      <div class="event-bottom"><span><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg> Dec 24–Jan 1</span><button type="button" data-event="storm" class="detail-action">Forecast <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></button></div>
+      </div>
+      <div class="face back" inert aria-hidden="true">
+        <div class="back-head"><span>Weather</span><button type="button" class="return" aria-label="Return to weather tile"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Back</button></div>
+        <h2>Pacific storms approaching</h2>
+        <p class="back-time">Forecast snapshot · Dec 23, 3:32 PM</p>
+        <p>Rain likely Dec 24–26. A possible dry spell on Dec 27, then more rain Dec 28–Jan 1.</p>
+        <div class="back-sources"><a href="https://www.weather.gov/mtr/" target="_blank" rel="noopener noreferrer">NWS Bay Area <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a></div>
+      </div>
+    </article>
+    <article class="event surf">
+      <div class="face front">
+      <div class="event-type"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg> Coast &amp; Surf</div>
+      <div class="event-copy"><h2>13–18 ft breaking waves</h2><p>Building to 20–25 ft Saturday afternoon.</p></div>
+      <div class="event-bottom"><span><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> Through Sun, 4 PM</span><button type="button" data-event="surf" class="detail-action"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg> Beach hazards <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></button></div>
+      </div>
+      <div class="face back" inert aria-hidden="true">
+        <div class="back-head"><span>Coast &amp; Surf</span><button type="button" class="return" aria-label="Return to surf tile"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Back</button></div>
+        <h2>Coastal hazards</h2>
+        <p class="back-time">NWS · Updated Dec 23, 2:09 PM · Original photo · color-corrected</p>
+        <div class="advisory-line"><strong>Beach Hazards Statement</strong><span>13–18 ft; sneaker waves and rip currents. Through Sat afternoon.</span></div>
+        <div class="advisory-line"><strong>High Surf Advisory</strong><span>20–25 ft · Sat 4 PM–Sun 4 PM.</span></div>
+        <div class="advisory-line"><strong class="flood"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg> SF Coastal Flood Warning</strong><span>Up to 2.5 ft inundation · through Sat 3 PM.</span></div>
+        <div class="back-sources coast-sources"><a href="https://forecast.weather.gov/MapClick.php?zoneid=CAZ006" target="_blank" rel="noopener noreferrer">NWS · San Francisco <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a><a href="https://forecast.weather.gov/MapClick.php?zoneid=CAZ509" target="_blank" rel="noopener noreferrer">Peninsula coast <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a></div>
+      </div>
+    </article>
+    <article class="event air">
+      <div class="face front">
+      <div class="event-type"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></svg> Air Quality</div>
+      <div class="event-copy"><h2>Clear air around SF</h2><p>Most outdoor sensors are green; a few local outliers.</p></div>
+      <div class="event-bottom"><span><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> Today, 3:30 PM</span><button type="button" data-event="air" class="detail-action">Sensor details <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></button></div>
+      </div>
+      <div class="face back" inert aria-hidden="true">
+        <div class="back-head"><span>Air Quality</span><button type="button" class="return" aria-label="Return to air quality tile"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Back</button></div>
+        <h2>Air generally good</h2>
+        <p class="back-time">PurpleAir snapshot · Dec 23, 3:30 PM · Photo: Dec 23</p>
+        <p>Most outdoor PM2.5 AQI sensors were green. Scattered elevated readings include an isolated sensor at 167. No regional pollution event is established by these readings alone.</p>
+        <div class="back-sources"><a href="https://map.purpleair.com/" target="_blank" rel="noopener noreferrer">PurpleAir live map <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a></div>
+      </div>
+    </article>
+    <article class="event transit">
+      <div class="face front">
+      <div class="event-type"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="16" height="16" x="4" y="3" rx="2"/><path d="M4 11h16"/><path d="M12 3v8"/><path d="m8 19-2 3"/><path d="m18 22-2-3"/><path d="M8 15h.01"/><path d="M16 15h.01"/></svg> Getting Around</div>
+      <div class="event-copy"><h2>F Market: bus shuttles</h2><p>Buses replace streetcars Friday and Saturday.</p></div>
+      <div class="event-bottom"><span><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg> Dec 25–26 · All day</span><button type="button" data-event="transit" class="detail-action"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg> Service advisory <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></button></div>
+      </div>
+      <div class="face back" inert aria-hidden="true">
+        <div class="back-head"><span>Service advisory</span><button type="button" class="return" aria-label="Return to transit tile"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Back</button></div>
+        <h2>F Market &amp; Wharves</h2>
+        <p class="back-time">Announced Dec 22, 3:47 PM</p>
+        <p>Bus shuttles run in place of streetcars all day Dec 25 and 26 due to forecast weather. SFMTA advises allowing extra travel time.</p>
+        <div class="back-sources"><a href="https://www.sfmta.com/getting-around/muni/muni-alerts" target="_blank" rel="noopener noreferrer">SFMTA Muni Alerts <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a><div class="photo-credit">Photo: <a href="https://commons.wikimedia.org/wiki/File:F_Line_Car_1057.jpg" target="_blank" rel="noopener noreferrer">Chris6d</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> · Cropped to fit</div></div>
+      </div>
+    </article>
+  </div>
+</section>
+
+
+
+
+
+<!-- Lucide icons: ISC license. https://lucide.dev/license -->
+<script src="js/dashboard.js"></script>
+</body>
+</html>
