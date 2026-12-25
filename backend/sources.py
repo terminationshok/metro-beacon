@@ -238,6 +238,14 @@ def trams_traffic(now):
     yield from traffic_events(data, now)
 
 
+def highway(name):
+    # 511 appends carriageway directions to the route name, e.g. US-101 N.
+    match = re.fullmatch(r"(US|I|CA|SR)[ -]?(\d{1,3}[A-Z]?)(?: (?:[NSEW]B?|(?:NORTH|SOUTH|EAST|WEST)BOUND))?",
+                         clean(name).upper())
+    if match:
+        return "-".join(match.groups())
+
+
 def traffic_events(data, now):
     for item in rows(data, "events"):
         headline = clean(item.get("headline"))
@@ -255,7 +263,7 @@ def traffic_events(data, now):
         subtypes = [clean(s) for s in item.get("event_subtypes") or [] if clean(s)]
         kind = next(iter(subtypes), event_type.replace("_", " ").title() or "Traffic")
         issued = timestamp(item.get("updated")) or timestamp(item.get("created"))
-        yield dict(
+        event = dict(
             kind="traffic", theme="transit", source="511 Traffic", local=local,
             trafficType=event_type, severity=clean(item.get("severity")), roadStates=states,
             key="traffic:" + str(item.get("id") or headline), area=", ".join(filter(None, areas)),
@@ -263,6 +271,11 @@ def traffic_events(data, now):
             sent=issued or now, syntheticSent=not issued,
             end=now + 600000, openEnded=True, url=TRAFFIC_URL,
         )
+        if event_type == "INCIDENT" and kind.lower() in ("flood", "flooding"):
+            routes = {highway(r.get("name")) for r in roads}
+            if len(routes) == 1 and None not in routes:
+                event["floodRoute"] = routes.pop()
+        yield event
 
 
 def air(now, token):

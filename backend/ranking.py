@@ -87,6 +87,8 @@ def impact(event):
 def group_key(event):
     if event["kind"] == "alert" and event.get("bulletin"):
         return ("bulletin", event["bulletin"])
+    if event["kind"] == "traffic" and event.get("floodRoute") and not event.get("planned"):
+        return ("flood", event["floodRoute"])
     return ("event", event["key"])
 
 

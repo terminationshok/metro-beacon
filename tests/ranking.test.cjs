@@ -24,6 +24,14 @@ test('older servers keep the four-tile browser fallback', () => {
 });
 
 const { frontCopy } = require('../frontend/html/js/live.js');
+test('one flood front names each county once and keeps individual reports intact', () => {
+  const lead = { kind: 'traffic', title: 'US-101 N · Flood', floodRoute: 'US-101',
+    summary: 'CHP : Left lane affected in Millbrae', area: 'San Mateo', source: '511 Traffic' };
+  const group = [lead, { ...lead, area: 'Marin' }, { ...lead, area: 'San Mateo County' }];
+  assert.deepEqual(frontCopy(lead, group),
+    ['US-101 Flooding', 'Marin County · San Mateo County', '511 Traffic']);
+  assert.deepEqual(frontCopy(lead), ['US-101 N · Flood', 'Left lane affected in Millbrae']);
+});
 test('shorten exact Muni shuttle announcements while preserving the original detail and dates', () => {
   const title = 'Bus shuttles providing F Line service all day today.';
   const alert = { kind: 'muni', title, summary: '', detail: title };

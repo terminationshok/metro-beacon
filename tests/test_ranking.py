@@ -31,6 +31,31 @@ def response(ids):
 
 
 class BoardTests(unittest.TestCase):
+    def test_highway_floods_share_one_choice_across_counties_and_directions(self):
+        def report(key, road, area, detail, subtype="Flood"):
+            return dict(id=key, status="ACTIVE", event_type="INCIDENT", event_subtypes=[subtype],
+                        roads=[{"name": road}], areas=[{"name": area}], headline=detail)
+
+        records = [
+            report("a", "US-101 N", "San Mateo", "Millbrae, left lane affected"),
+            report("b", "US-101 S", "San Mateo", "Belmont, right lane affected"),
+            report("c", "US-101", "Marin", "Both directions at Lucky Dr, right lanes affected"),
+            report("d", "CA-92 E", "San Mateo", "Flood near US-101"),
+            report("e", "US-101 S", "Marin", "Collision near flooding", "Traffic Collision"),
+        ]
+        data = snapshot(*sources.traffic_events({"events": records}, NOW))
+        plan = ranking.prepare(data, NOW)
+        self.assertEqual(plan.board()["groups"], [[0, 1, 2], [3], [4]])
+        flood, _, _ = plan.model_input()["candidates"]
+        self.assertEqual([r["impact"] for r in [flood, *flood["also_covers"]]],
+                         [r["headline"] for r in records[:3]])
+        self.assertEqual(plan.board([flood["id"]])["groups"], [[0, 1, 2]])
+        self.assertEqual(ranking.prepare(data, NOW, pins=["traffic:c"]).fixed, [[0, 1, 2]])
+        data["events"][0]["end"] = NOW
+        data["events"][1]["start"] = NOW + 1000
+        self.assertEqual(ranking.prepare(data, NOW).candidates, [[2], [3], [4], [1]])
+        self.assertEqual(ranking.prepare(data, NOW + 1000).candidates[0], [1, 2])
+
     def test_christmas(self):
         titles = ["Coastal Flood Warning", "Beach Hazards Statement", "High Surf Advisory"]
         description = " ".join("For the " + title + ", impact." for title in titles)

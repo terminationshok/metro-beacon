@@ -1,5 +1,11 @@
-function frontCopy(event) {
+function frontCopy(event, group = [event]) {
   const { title, summary } = event;
+  if (event.floodRoute && group.length > 1) {
+    const counties = group.flatMap(report => report.area.split(','))
+      .map(area => area.trim().replace(/ County$/i, '')).filter(Boolean);
+    const areas = [...new Set(counties)].sort().map(name => name + ' County');
+    return [event.floodRoute + ' Flooding', areas.join(' · '), event.source];
+  }
   if (event.kind === 'muni' && !summary) {
     const shuttle = title.match(/^Bus shuttles providing (.+?) service all day(?: today)?\.?$/i);
     if (shuttle) return [shuttle[1] + ' bus shuttles', 'Buses provide service all day.'];
@@ -46,14 +52,14 @@ function loadDashboard(root, bindTile, unbindTile) {
       find('.event-type svg')?.remove();
       find('.photo-credit')?.remove();
     }
-    const [title, summary] = frontCopy(event);
+    const [title, summary, footer] = frontCopy(event, group);
     find('.front h2').textContent = title;
     find('.event-copy p').textContent = summary;
-    find('.event-bottom > span').textContent = event.planned ? 'Starts ' + stamp.format(event.start)
-      : event.openEnded ? event.area || event.source : 'Until ' + stamp.format(event.end);
+    find('.event-bottom > span').textContent = footer || (event.planned ? 'Starts ' + stamp.format(event.start)
+      : event.openEnded ? event.area || event.source : 'Until ' + stamp.format(event.end));
     const button = find('.detail-action');
     const count = group.length + overflow.flat().length;
-    const action = count === 1 ? 'Details' : count + (overflow.length ? ' notices' : ' alerts');
+    const action = count === 1 ? 'Details' : count + (overflow.length ? ' notices' : event.floodRoute ? ' reports' : ' alerts');
     button.replaceChildren(action + ' ', button.lastElementChild);
     find('.back-head span').textContent = label;
     find('.return').setAttribute('aria-label', 'Return to ' + label + ' tile');
@@ -71,7 +77,8 @@ function loadDashboard(root, bindTile, unbindTile) {
       const member = pages[index];
       tile.dataset.member = member.key;
       find('.back h2').textContent = member.title;
-      find('.back-time').textContent = timing(member);
+      find('.back-time').textContent = member.floodRoute && member.area
+        ? member.area + ' · ' + timing(member) : timing(member);
       find('.back-head span').textContent = index < group.length ? label : member.source;
       detail.textContent = member.detail;
       detail.scrollTop = 0;

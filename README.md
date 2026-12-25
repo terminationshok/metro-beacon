@@ -48,7 +48,9 @@ authorization errors, leave the feed unavailable. PurpleAir reports the median r
 
 The web process always builds a local board. It removes expired records, groups
 matching NWS coastal bulletins, reserves urgent SF hazards and pinned event keys,
-and prioritizes disruptions such as rail replacements. Routine stop moves,
+and prioritizes disruptions such as rail replacements. Active 511 flood reports
+on the same numbered highway share one tile across directions and counties
+before either sorter runs. Flip the tile and use Next for each report. Routine stop moves,
 single-stop closures and generic information links stay in the raw feed and
 are excluded from suggestions. Explicit pins still work. The forecast stays in
 the header. If required groups exceed four, the fourth tile pages through the rest.
