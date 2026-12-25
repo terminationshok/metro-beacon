@@ -1,6 +1,7 @@
 
-  (() => {
+  (async () => {
     const root = document.getElementById('bay-events');
+    if (location.protocol !== 'file:') await loadDashboard(root);
     root.querySelectorAll('.event').forEach(tile => {
       const front = tile.querySelector('.front');
       const back = tile.querySelector('.back');
@@ -18,7 +19,13 @@
       close.addEventListener('click', () => flip(false));
       tile.addEventListener('keydown', e => { if (e.key === 'Escape' && tile.classList.contains('is-flipped')) flip(false); });
     });
+
+    const observer = new ResizeObserver(entries => {
+      for (const { target: tile } of entries) {
+        const { clientWidth: w, clientHeight: h } = tile;
+        tile.style.setProperty('--photo-width', Math.max(w, h * 1.5) + 'px');
+        tile.style.setProperty('--photo-height', Math.max(h, w / 1.5) + 'px');
+      }
+    });
+    root.querySelectorAll('.event').forEach(tile => observer.observe(tile));
   })();
-
-
-(()=>{const tiles=document.querySelectorAll('#bay-events .event');const fit=(tile)=>{const {clientWidth:w,clientHeight:h}=tile;const ratio=1.5;tile.style.setProperty('--photo-width',Math.max(w,h*ratio)+'px');tile.style.setProperty('--photo-height',Math.max(h,w/ratio)+'px')};const observer=new ResizeObserver(entries=>entries.forEach(e=>fit(e.target)));tiles.forEach(tile=>{fit(tile);observer.observe(tile)})})();

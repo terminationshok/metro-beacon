@@ -1,0 +1,112 @@
+"""Read-only WSGI application and demand-driven feed cache."""
+
+from concurrent.futures import ThreadPoolExecutor, wait
+import json
+import mimetypes
+from pathlib import Path
+from threading import Lock
+import time
+from urllib.parse import quote
+
+from . import sources
+from .keys import load_key
+
+WEB = Path(__file__).resolve().parents[1] / "frontend" / "html"
+ASSETS = {
+    "index.html", "css/dashboard.css", "js/dashboard.js", "js/ranking.js", "js/live.js",
+    "nws.html", "css/nws.css", "js/nws.js", "js/feeds.js",
+    "images/air-quality.webp", "images/muni.jpg", "images/surf.webp", "images/weather-atlas.jpg",
+}
+
+
+class Feed:
+    def __init__(self, fetch, ttl, token=None):
+        self.fetch = fetch
+        self.ttl = ttl
+        self.token = token
+        self.expires = 0
+        self.pending = None
+        self.lock = Lock()
+
+    def schedule(self, workers):
+        with self.lock:
+            if self.pending is None or (self.pending.done() and time.monotonic() >= self.expires):
+                self.pending = workers.submit(self.refresh)
+            return self.pending
+
+    def refresh(self):
+        now = int(time.time() * 1000)
+        try:
+            events = list(self.fetch(now, self.token) if self.token else self.fetch(now))
+            # Drop even selected upstream fields if they echo a credential.
+            if self.token:
+                body = json.dumps(events, ensure_ascii=False)
+                if any(secret in body for secret in {
+                    json.dumps(self.token)[1:-1], quote(self.token, safe="")
+                }):
+                    raise ValueError("Credential echoed by source")
+            return {"status": "ok", "checked": now}, events
+        except sources.UpstreamError as exc:
+            return {"status": "error", "http": exc.args[0], "checked": now}, []
+        except Exception as exc:
+            # Exceptions can contain the original request URL, including the API key.
+            return {"status": "error", "reason": type(exc).__name__, "checked": now}, []
+        finally:
+            # Cache failures too so repeated page loads cannot exhaust a provider's quota.
+            self.expires = time.monotonic() + self.ttl
+
+
+class Dashboard:
+    def __init__(self):
+        token = load_key("511")
+        air_key = load_key("purpleair")
+        self.feeds = {
+            "NWS alerts": Feed(sources.alerts, 60),
+            "NWS forecast": Feed(sources.forecast, 600),
+            # Both endpoints share one token. Two requests per 150s <= 48/hour.
+            "Muni": Feed(sources.muni, 150, token) if token else None,
+            "Traffic": Feed(sources.traffic, 150, token) if token else None,
+            "PurpleAir": Feed(sources.air, 900, air_key) if air_key else None,
+        }
+        self.workers = ThreadPoolExecutor(max_workers=len(self.feeds))
+
+    def snapshot(self):
+        tasks = {name: feed.schedule(self.workers) for name, feed in self.feeds.items() if feed}
+        done, _ = wait(tasks.values(), timeout=8)
+        now = int(time.time() * 1000)
+        events, states = [], {}
+        for name in self.feeds:
+            if name not in tasks:
+                states[name] = {"status": "disabled"}
+            elif tasks[name] not in done:
+                states[name] = {"status": "error", "reason": "timeout"}
+            else:
+                states[name], items = tasks[name].result()
+                events.extend(item for item in items if item["end"] > now)
+        failed = [name for name, state in states.items() if state["status"] == "error"]
+        return {"events": events, "sources": states, "failed": failed}
+
+    def __call__(self, environ, start_response):
+        path = environ["PATH_INFO"]
+        method = environ["REQUEST_METHOD"]
+        status = "200 OK"
+        mime = "application/json"
+        headers = [("X-Content-Type-Options", "nosniff"), ("Cache-Control", "no-cache")]
+        if method not in ("GET", "HEAD"):
+            status, body = "405 Method Not Allowed", b'{"error":"read only"}'
+            headers.append(("Allow", "GET, HEAD"))
+        elif path == "/api/events":
+            result = self.snapshot()
+            if not any(s["status"] == "ok" for s in result["sources"].values()):
+                status = "503 Service Unavailable"
+            body = json.dumps(result, allow_nan=False).encode()
+        elif path == "/api/health":
+            body = b'{"status":"ok"}'
+        elif path == "/" or (path.startswith("/") and path[1:] in ASSETS):
+            name = "index.html" if path == "/" else path[1:]
+            body = (WEB / name).read_bytes()
+            mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        else:
+            status, body = "404 Not Found", b'{"error":"not found"}'
+        start_response(status, headers + [("Content-Type", mime), ("Content-Length", str(len(body)))])
+        return [] if method == "HEAD" else [body]

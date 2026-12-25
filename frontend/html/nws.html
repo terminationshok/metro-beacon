@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Metro Beacon · Bay Area weather alerts</title>
+  <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/nws.css">
+  <script defer src="js/feeds.js"></script>
+  <script defer src="js/nws.js"></script>
+</head>
+<body>
+<section id="bay-events" class="nws" aria-label="Metro Beacon weather dashboard">
+  <header class="masthead">
+    <div>
+      <strong>Metro Beacon</strong>
+      <span class="header-divider"></span>
+      <span class="current">San Francisco Bay Area</span>
+    </div>
+    <span class="date"></span>
+  </header>
+  <div class="feed-status" role="status">
+    <span>Checking NWS alerts…</span>
+    <button hidden type="button">Retry</button>
+  </div>
+  <div class="events-grid"></div>
+  <div class="event storm placeholder">
+    <div class="event-copy">
+      <h2>Checking NWS alerts…</h2>
+      <a href="https://www.weather.gov/mtr/" target="_blank" rel="noopener noreferrer">NWS Bay Area ↗</a>
+    </div>
+  </div>
+</section>
+<template id="alert-tile">
+  <article class="event">
+    <div class="face front">
+      <div class="event-type">
+        <!-- Lucide icons, ISC license https://lucide.dev/license -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="cloud" d="M4 15a7 7 0 1 1 15.71-8.42A4.5 4.5 0 0 1 20 15M8 14v6m4-4v6m4-8v6"/>
+          <path class="wave" d="M2 6q2.5 3 5 0t5 0 5 0 5 0M2 12q2.5 3 5 0t5 0 5 0 5 0M2 18q2.5 3 5 0t5 0 5 0 5 0"/>
+        </svg>
+        <span></span>
+      </div>
+      <div class="event-copy">
+        <h2></h2>
+        <p class="area"></p>
+        <p class="summary"></p>
+      </div>
+      <div class="event-bottom">
+        <span></span>
+        <button type="button" class="detail-action">Details ›</button>
+      </div>
+    </div>
+    <div class="face back" inert aria-hidden="true">
+      <div class="back-head">
+        <span>NWS bulletin</span>
+        <button type="button" class="return">← Back</button>
+      </div>
+      <div class="pages"><div class="bulletin">
+        <h2></h2>
+        <p class="back-time"></p>
+        <p class="area"></p>
+        <p class="description"></p>
+      </div></div>
+      <div class="back-sources">
+        <a target="_blank" rel="noopener noreferrer">NWS source ↗</a>
+        <div class="pager" hidden>
+          <button type="button" aria-label="Previous page">‹</button>
+          <span aria-live="polite"></span>
+          <button type="button" aria-label="Next page">›</button>
+        </div>
+      </div>
+    </div>
+  </article>
+</template>
+</body>
+</html>

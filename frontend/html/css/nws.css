@@ -1,0 +1,77 @@
+#bay-events.nws { height: 100dvh; min-height: 0; }
+#bay-events.nws [hidden], .storm .wave, .surf .cloud { display: none; }
+#bay-events.nws .masthead { margin-bottom: 5px; }
+#bay-events.nws .feed-status {
+  display: flex; align-items: center; gap: 12px;
+  font-size: 13px; color: #c4d5e2; margin-bottom: 14px;
+}
+.nws button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.nws button:disabled { opacity: .4; cursor: default; }
+.nws .feed-status button, .nws .placeholder a { color: #d7e9f7; text-decoration: underline; text-underline-offset: 3px; }
+#bay-events.nws .placeholder { flex: 1; align-items: end; padding: clamp(16px, 4vw, 52px); }
+#bay-events.nws .placeholder .event-copy { margin: 0; }
+#bay-events.nws .events-grid { flex: 1; min-height: 0; grid-auto-rows: minmax(0, 1fr); grid-template-rows: none; }
+#bay-events.nws .event { min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); container-type: size; }
+#bay-events.nws .event:only-child, #bay-events.nws .event:nth-child(3):last-child { grid-column: 1 / -1; }
+#bay-events.nws .event-copy { margin: 0; }
+#bay-events.nws .area { color: #f0f5fa; font-weight: 600; margin-bottom: 4px; }
+#bay-events.nws .front .area { text-overflow: ellipsis; white-space: nowrap; display: block; overflow: hidden; }
+#bay-events.nws .front .summary, #bay-events.nws .front h2 {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+#bay-events.nws .event-bottom { flex-wrap: nowrap; }
+#bay-events.nws .detail-action { white-space: nowrap; flex-shrink: 0; font-size: 14px; }
+#bay-events.nws .front { text-shadow: 0 1px 4px #091523; }
+#bay-events.nws .event::after {
+  background: linear-gradient(180deg, #091727aa, #09172720 22%, #09172794 50%, #091727f7 96%);
+}
+#bay-events.nws .event.is-flipped::after { background: #0a1929ed; }
+#bay-events.nws .back { min-height: 0; }
+#bay-events.nws .pages {
+  flex: 1; min-height: 0; overflow: hidden; columns: 1; column-fill: auto; column-gap: 0;
+  overflow-wrap: anywhere; line-height: 1.4;
+}
+#bay-events.nws .bulletin h2 { display: block; overflow: visible; margin-bottom: 6px; }
+#bay-events.nws .description { white-space: pre-line; }
+#bay-events.nws .back-sources, .nws .pager { display: flex; align-items: center; justify-content: space-between; }
+#bay-events.nws .back-sources { padding-top: 4px; min-height: 36px; }
+.nws .pager { font-size: 12px; font-variant-numeric: tabular-nums; }
+.nws .pager button { font-size: 21px; line-height: 1; width: 36px; height: 32px; }
+@container (height < 235px) {
+  #bay-events.nws .event-type { font-size: 13px; top: 9px; }
+  #bay-events.nws .event h2 { font-size: 20px; }
+  #bay-events.nws .event-bottom { margin-top: 2px; }
+  #bay-events.nws .front .summary { -webkit-line-clamp: 1; }
+}
+@container (height < 170px) {
+  #bay-events.nws .event-type, #bay-events.nws .front .summary { display: none; }
+  #bay-events.nws .event h2 { font-size: 18px; }
+  #bay-events.nws .front .area { font-size: 13px; margin: 0; }
+}
+@container (height < 106px) {
+  #bay-events.nws .event-bottom span { display: none; }
+  #bay-events.nws .event-bottom { position: absolute; right: 10px; bottom: 5px; }
+  #bay-events.nws .front { padding-right: 64px; justify-content: center; }
+  #bay-events.nws .front h2 { font-size: 16px; margin-bottom: 2px; }
+}
+@media (max-width: 760px), (max-height: 610px) {
+  #bay-events.nws { padding: 10px; }
+  #bay-events.nws .masthead strong { font-size: 21px; }
+  #bay-events.nws .masthead { min-height: 26px; gap: 2px; }
+  #bay-events.nws .feed-status { margin-bottom: 8px; font-size: 12px; }
+  #bay-events.nws .events-grid { gap: 8px; }
+  #bay-events.nws .event { padding: 10px 12px; }
+  #bay-events.nws .events-grid:has(.is-flipped) .event:not(.is-flipped) { display: none; }
+  #bay-events.nws .is-flipped { grid-column: 1 / -1; }
+}
+@media (max-width: 570px) {
+  #bay-events.nws .masthead > div { display: contents; }
+  #bay-events.nws .current { order: 1; width: 100%; }
+  #bay-events.nws .date { font-size: 12px; }
+}
+@media (max-height: 440px) {
+  #bay-events.nws .masthead { margin-bottom: 0; }
+  #bay-events.nws .feed-status { margin-bottom: 4px; }
+  #bay-events.nws .events-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  #bay-events.nws .event { padding: 6px 8px; }
+}

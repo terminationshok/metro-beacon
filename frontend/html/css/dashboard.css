@@ -61,3 +61,19 @@
 #bay-events .event.transit::before{width:100%;height:100%;background-image:url('../images/muni.jpg');background-size:cover;background-position:50% 47%;}
 #bay-events .photo-credit{font-size:12px;color:#bbcddc;display:flex;gap:4px;align-items:baseline;flex-wrap:wrap;margin-top:7px}
 #bay-events .photo-credit a{font-size:12px;text-decoration:underline;text-underline-offset:2px}
+
+#bay-events.live .event-copy h2, #bay-events.live .event-copy p, #bay-events.live .back h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#bay-events.live .live-detail { overflow: auto; overflow-wrap: anywhere; }
+#bay-events.live .event-bottom > span { overflow: hidden; text-overflow: ellipsis; }
+@media(min-width:571px) {
+  #bay-events.live .event:only-child, #bay-events.live .event:nth-child(3):last-child { grid-column: 1 / -1; }
+  #bay-events.live .events-grid:has(.event:nth-child(2):last-child), #bay-events.live .events-grid:has(.event:only-child) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
