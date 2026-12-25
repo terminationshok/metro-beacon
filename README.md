@@ -76,8 +76,12 @@ There is no public endpoint to trigger AI spending.
 
 ```sh
 mkdir -p -m 700 ~/.config/metro-beacon
-install -m 600 /path/to/neko-ranking.json ~/.config/metro-beacon/neko-ranking.json
+install -m 600 /path/to/Metro-beacon-ranking.json ~/.config/metro-beacon/Metro-beacon-ranking.json
 ```
+
+Existing installations can rename `neko-ranking.json` to
+`Metro-beacon-ranking.json`. The worker recognizes the old filename if the
+new one is absent.
 
 After checking the result, a sample crontab entry for Bahamut is
 

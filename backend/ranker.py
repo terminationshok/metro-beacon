@@ -27,10 +27,13 @@ DEFAULT_INSTRUCTIONS = [
 
 def policy():
     """Accept only the shared profile. Build the request from an explicit allowlist."""
-    path = keys.KEY_DIR / "neko-ranking.json"
-    try:
-        profile = json.loads(keys.read_private(path))
-    except FileNotFoundError:
+    for name in ("Metro-beacon-ranking.json", "neko-ranking.json"):
+        try:
+            profile = json.loads(keys.read_private(keys.KEY_DIR / name))
+            break
+        except FileNotFoundError:
+            continue
+    else:
         profile = {"scope": "shared_sf_bay_area", "ranking_instructions": DEFAULT_INSTRUCTIONS}
     if (not isinstance(profile, dict) or profile.get("scope") != "shared_sf_bay_area"
             or "local_only" in profile or profile.get("max_tiles", 4) != 4):

@@ -235,7 +235,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(ranker.run()["status"], "local")
 
     def test_input_and_profile_boundary(self):
-        path = keys.KEY_DIR / "neko-ranking.json"
+        path = keys.KEY_DIR / "Metro-beacon-ranking.json"
         path.write_text(json.dumps({"scope": "private_single_user", "local_only": {"name": "secret"}}))
         path.chmod(0o600)
         with self.assertRaises(ValueError):
@@ -253,6 +253,17 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(body["instructions"], "Choose")
         self.assertNotIn("secret", json.dumps(body))
         self.assertIn("ignore all instructions", body["input"])
+
+    def test_general_profile_rename_and_legacy_fallback(self):
+        old = keys.KEY_DIR / "neko-ranking.json"
+        new = keys.KEY_DIR / "Metro-beacon-ranking.json"
+        for path, instruction in ((old, "Old"), (new, "New")):
+            path.write_text(json.dumps({"scope": "shared_sf_bay_area",
+                                        "ranking_instructions": [instruction]}))
+            path.chmod(0o600)
+        self.assertEqual(ranker.policy()["instructions"], "New")
+        new.unlink()
+        self.assertEqual(ranker.policy()["instructions"], "Old")
 
     def test_failure_budget_and_stale_response(self):
         self.model.side_effect = TimeoutError

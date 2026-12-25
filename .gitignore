@@ -228,3 +228,4 @@ __marimo__/
 # Local Metro Beacon configuration and secrets
 *.key
 neko-*.json
+Metro-beacon-ranking.json
