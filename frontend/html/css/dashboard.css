@@ -19,7 +19,7 @@
   #bay-events .event.is-flipped::after{background:linear-gradient(130deg,rgba(13,28,43,.94),rgba(11,25,39,.90));}
   #bay-events .storm{--photo-position:0% 0%}
   #bay-events .surf{--photo-position:100% 0%}
-  #bay-events .air{--photo-position:0% 100%}
+  #bay-events .air, #bay-events .road{--photo-position:0% 100%}
   #bay-events .transit{--photo-position:100% 100%}
   #bay-events .event-type{display:flex;align-items:center;gap:8px;font-weight:600;color:#f0f5f9;font-size:15px;position:absolute;top:14px;left:18px;text-shadow:0 1px 5px #071523;}
   #bay-events .event-type svg{width:22px;height:22px;stroke-width:1.8;}

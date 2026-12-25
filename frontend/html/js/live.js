@@ -1,3 +1,16 @@
+function frontCopy(event) {
+  const { title, summary } = event;
+  if (event.kind === 'muni' && !summary) {
+    const shuttle = title.match(/^Bus shuttles providing (.+?) service all day(?: today)?\.?$/i);
+    if (shuttle) return [shuttle[1] + ' bus shuttles', 'Buses provide service all day.'];
+  }
+  if (event.kind === 'alert' && summary) {
+    return [title, summary[0].toUpperCase() + summary.slice(1)];
+  }
+  if (event.kind === 'traffic') return [title, summary.replace(/^(?:CHP|Caltrans)\s*:\s*/i, '')];
+  return [title, summary];
+}
+
 // Render agency content as plain text. Selection and grouping come from the server.
 function loadDashboard(root, bindTile, unbindTile) {
   root.classList.add('live');
@@ -28,13 +41,20 @@ function loadDashboard(root, bindTile, unbindTile) {
     const find = selector => tile.querySelector(selector);
     const label = event.kind === 'traffic' ? 'Traffic' : find('.event-type').textContent.trim();
     find('.event-type').lastChild.textContent = ' ' + label;
-    find('.front h2').textContent = event.title;
-    find('.event-copy p').textContent = event.summary;
+    if (event.kind === 'traffic') {
+      tile.classList.replace('transit', 'road');
+      find('.event-type svg')?.remove();
+      find('.photo-credit')?.remove();
+    }
+    const [title, summary] = frontCopy(event);
+    find('.front h2').textContent = title;
+    find('.event-copy p').textContent = summary;
     find('.event-bottom > span').textContent = event.planned ? 'Starts ' + stamp.format(event.start)
       : event.openEnded ? event.area || event.source : 'Until ' + stamp.format(event.end);
     const button = find('.detail-action');
     const count = group.length + overflow.flat().length;
-    button.replaceChildren(count > 1 ? 'Details (+' + (count - 1) + ') ' : 'Details ', button.lastElementChild);
+    const action = count === 1 ? 'Details' : count + (overflow.length ? ' notices' : ' alerts');
+    button.replaceChildren(action + ' ', button.lastElementChild);
     find('.back-head span').textContent = label;
     find('.return').setAttribute('aria-label', 'Return to ' + label + ' tile');
     const detail = document.createElement('p');
@@ -82,10 +102,11 @@ function loadDashboard(root, bindTile, unbindTile) {
     const forecast = events.find(event => event.kind === 'forecast');
     const heading = ['San Francisco', forecast?.period, forecast?.temperature, forecast?.title];
     if (sources.Muni.status === 'disabled' && sources.PurpleAir.status === 'disabled') heading.push('NWS only');
-    for (const name of failed) {
-      const code = sources[name]?.http;
-      heading.push(name + ' unavailable' + (code ? ' (HTTP ' + code + ')' : ''));
-    }
+    for (const name of failed) heading.push(name + ' unavailable');
+    status.title = failed.map(name => {
+      const state = sources[name];
+      return name + ' · ' + (state.http ? 'HTTP ' + state.http : state.reason || 'unavailable');
+    }).join(' · ');
     if (overflow.length) heading.push(overflow.length + ' more in tile 4');
     if (!groups.length) heading.push(Object.values(sources).some(s => s.status === 'ok')
       ? 'No current events from reporting sources' : 'No live data');
@@ -128,3 +149,5 @@ function loadDashboard(root, bindTile, unbindTile) {
   }
   return refresh();
 }
+
+if (typeof module !== 'undefined') module.exports = { frontCopy };

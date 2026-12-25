@@ -20,8 +20,9 @@ ASSETS = {
 
 
 class Feed:
-    def __init__(self, fetch, ttl, token=None):
+    def __init__(self, fetch, ttl, token=None, fallback_406=None):
         self.fetch = fetch
+        self.fallback_406 = fallback_406
         self.ttl = ttl
         self.token = token
         self.expires = 0
@@ -37,7 +38,14 @@ class Feed:
     def refresh(self):
         now = int(time.time() * 1000)
         try:
-            events = list(self.fetch(now, self.token) if self.token else self.fetch(now))
+            state = {"status": "ok", "checked": now}
+            try:
+                events = list(self.fetch(now, self.token) if self.token else self.fetch(now))
+            except sources.UpstreamError as exc:
+                if exc.args[0] != 406 or self.fallback_406 is None:
+                    raise
+                events = list(self.fallback_406(now))
+                state.update(provider="511 TRAMS", primaryHttp=406)
             # Drop even selected upstream fields if they echo a credential.
             if self.token:
                 body = json.dumps(events, ensure_ascii=False)
@@ -45,7 +53,7 @@ class Feed:
                     json.dumps(self.token)[1:-1], quote(self.token, safe="")
                 }):
                     raise ValueError("Credential echoed by source")
-            return {"status": "ok", "checked": now}, events
+            return state, events
         except sources.UpstreamError as exc:
             return {"status": "error", "http": exc.args[0], "checked": now}, []
         except Exception as exc:
@@ -65,7 +73,7 @@ class Dashboard:
             "NWS forecast": Feed(sources.forecast, 600),
             # Both endpoints share one token. Two requests per 150s <= 48/hour.
             "Muni": Feed(sources.muni, 150, token) if token else None,
-            "Traffic": Feed(sources.traffic, 150, token) if token else None,
+            "Traffic": Feed(sources.traffic, 150, token, fallback_406=sources.trams_traffic) if token else None,
             "PurpleAir": Feed(sources.air, 900, air_key) if air_key else None,
         }
         self.workers = ThreadPoolExecutor(max_workers=len(self.feeds))

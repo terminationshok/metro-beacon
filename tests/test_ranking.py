@@ -57,6 +57,42 @@ class BoardTests(unittest.TestCase):
         self.assertIn([1, 2], later.candidates)
         self.assertFalse(any(0 in g for g in later.candidates))
 
+    def test_deployed_stop_wording_and_real_service_change(self):
+        routine = [
+            "38 & 38R STOP TEMP. CLOSED Board at Jones",
+            "35 RRT STOP CLOSED Board on Douglass/21st",
+            "35 RRT STOP CLOSED Board on Douglass/22nd",
+            "29 STOP TEMP. MOVED Board at Bowley and Lincoln",
+            "STOP PERMANENTLY MOVED Board at stop island",
+            "For weather-related service impacts, visit: SFMTA.com/Weather",
+            "Visit SFMTA.com/Elevators for subway elevator info",
+        ]
+        data = snapshot(*(event(str(i), title=t, start=NOW - 86400000) for i, t in enumerate(routine)),
+                        event("wind", title="Wind Advisory", kind="alert", start=NOW + 360000),
+                        event("coast", title="Coastal Flood Warning", kind="alert", urgent=True),
+                        event("regional", title="Flood Advisory", kind="alert", local=False),
+                        event("F", title="Bus shuttles providing F Line service all day today.",
+                              start=NOW - 3600000))
+        plan = ranking.prepare(data, NOW)
+        self.assertEqual(ranker.selection_keys(plan), ["coast", "F", "wind"])
+        self.assertEqual(len(plan.candidates), 3)
+        self.assertNotIn("STOP", str(plan.model_input()))
+        self.assertEqual(ranker.selection_keys(ranking.prepare(data, NOW, pins=["2"])),
+                         ["coast", "2", "F", "wind"])
+        self.assertGreater(ranking.impact(event("Muni tunnel closed, stop moved, bus shuttles running")), 0)
+
+    def test_traffic_impact_and_recency(self):
+        data = snapshot(event("ramp", kind="traffic", title="Off ramp closed", trafficType="CONSTRUCTION"),
+                        event("wind", kind="alert", start=NOW + 500),
+                        event("fog", title="Fog at Carquinez Bridge", severity="Major",
+                              local=False, kind="traffic", roadStates=["SOME_LANES_CLOSED"]),
+                        event("old shuttle", start=NOW - 999), event("new shuttle", start=NOW - 5))
+        self.assertEqual(ranker.selection_keys(ranking.prepare(data, NOW)),
+                         ["new shuttle", "old shuttle", "wind", "fog"])
+        data["events"].append(event("closure", kind="traffic", title="All lanes closed on Bay Bridge",
+                                    local=False, trafficType="CONSTRUCTION"))
+        self.assertEqual(ranker.selection_keys(ranking.prepare(data, NOW))[0], "closure")
+
     def test_same_vtec_different_zone_or_bulletin(self):
         base = dict(status="Actual", messageType="Alert", event="High Surf Advisory",
                     sent="2027-01-15T07:30:00Z", expires="2027-01-15T08:30:00Z",

@@ -153,6 +153,51 @@ class DashboardTests(unittest.TestCase):
             self.call()
             self.assertEqual(request.call_count, 6)
 
+    def test_traffic_406_uses_public_511_feed_without_token(self):
+        def gateway(host, path, params=None, headers=None):
+            if path == "/traffic/events":
+                raise sources.UpstreamError(406)
+            if host == "api.trams.511.org":
+                return {"events": [{"id": "123", "status": "ACTIVE", "event_type": "INCIDENT",
+                                    "headline": "CHP : Fog on I-80 in both directions.",
+                                    "event_subtypes": ["Fog"], "severity": "Major",
+                                    "roads": [{"name": "I-80 W", "state": "SOME_LANES_CLOSED",
+                                               "direction": "Eastbound and Westbound"}]}]}
+            return fixture(host, path, params, headers)
+
+        with patch("backend.sources.request_json", side_effect=gateway) as request:
+            status, body = self.call()
+            data = json.loads(body)
+            self.assertEqual(status, 200)
+            self.assertEqual(data["failed"], [])
+            self.assertEqual(data["sources"]["Traffic"]["primaryHttp"], 406)
+            self.assertEqual(data["sources"]["Traffic"]["provider"], "511 TRAMS")
+            traffic, = [e for e in data["events"] if e["kind"] == "traffic"]
+            self.assertEqual(traffic["title"], "I-80 · Fog")
+            self.assertEqual(traffic["severity"], "Major")
+            self.assertEqual(traffic["roadStates"], ["SOME_LANES_CLOSED"])
+            self.assertEqual(self.call()[1], body)
+            fallback, = [c for c in request.call_args_list if c.args[0] == "api.trams.511.org"]
+            self.assertNotIn(TOKEN, str(fallback))
+            self.assertNotIn("api_key", fallback.args[2])
+            self.assertEqual(fallback.args[2]["in_effect_on"], "now")
+
+    def test_traffic_errors_remain_visible_and_rate_limit_is_respected(self):
+        for code in (406, 429):
+            with self.subTest(code=code):
+                self.app = self.new_app()
+                def failed(host, path, *args):
+                    if path == "/traffic/events":
+                        raise sources.UpstreamError(code)
+                    if path == "/events":
+                        raise sources.UpstreamError(503)
+                    return fixture(host, path, *args)
+                with patch("backend.sources.request_json", side_effect=failed) as request:
+                    data = json.loads(self.call()[1])
+                    self.assertEqual(data["failed"], ["Traffic"])
+                    self.assertEqual(data["sources"]["Traffic"]["http"], 503 if code == 406 else 429)
+                    self.assertEqual(request.call_count, 7 if code == 406 else 6)
+
     @patch("backend.sources.request_json", side_effect=TimeoutError(TOKEN))
     def test_all_failed(self, request):
         self.assertEqual(self.call()[0], 503)

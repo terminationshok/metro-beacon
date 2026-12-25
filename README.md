@@ -37,14 +37,20 @@ and an empty variable disables that provider.
 | [PurpleAir](https://api.purpleair.com/) outdoor PM2.5 around San Francisco | `purpleair.key` | `PURPLEAIR_API_KEY` | 15 minutes |
 
 Muni includes service changes starting within 48 hours. Traffic covers up to 500
-events currently in effect. PurpleAir reports the median raw concentration in
+events currently in effect. On HTTP 406 only, the server tries the public
+[511 TRAMS events feed](https://api.trams.511.org/) with the same filters and
+no token. A successful fallback reports `provider: "511 TRAMS"` and
+`primaryHttp: 406` under `sources.Traffic`. Other failures, including quota and
+authorization errors, leave the feed unavailable. PurpleAir reports the median raw concentration in
 µg/m³ across nearby outdoor sensors. The main dashboard uses official feeds and measurements. The optional ranking worker is the only process that calls OpenAI.
 
 ## AI-assisted sorting
 
 The web process always builds a local board. It removes expired records, groups
 matching NWS coastal bulletins, reserves urgent SF hazards and pinned event keys,
-and prioritizes disruptions such as rail replacements. The forecast stays in
+and prioritizes disruptions such as rail replacements. Routine stop moves,
+single-stop closures and generic information links stay in the raw feed and
+are excluded from suggestions. Explicit pins still work. The forecast stays in
 the header. If required groups exceed four, the fourth tile pages through the rest.
 The separate NWS FIFO page is unchanged.
 
@@ -102,8 +108,23 @@ Use `python3 -m unittest discover -s tests` and `node --test tests/*.cjs` for of
 
 ## Operations
 
+After restarting the backend, check the deployed
+[dashboard](http://sanfranshitshow.com/) and [event response](http://sanfranshitshow.com/api/events).
+The following shows the selection mode, traffic source and tile titles without
+printing any credentials. Run the same check with the loopback URL to compare
+the application against nginx.
+
+```sh
+curl -fsS http://sanfranshitshow.com/api/events | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+print(data["board"]["mode"], data["sources"]["Traffic"])
+for group in data["board"]["groups"]:
+    print([data["events"][i]["title"] for i in group])'
+```
+
 - `python3 -m backend check` makes a fresh request to each enabled source and prints status and event count. It exits with code 1 if any enabled feed fails.
-- `python3 -m backend check-traffic` compares the dashboard request with a minimal 511 Traffic JSON request if it fails. It prints local HTTP diagnostics with the token redacted; no upstream error body is exposed through the website.
+- `python3 -m backend check-traffic` checks the 511 gateway and, on HTTP 406, the public traffic fallback. It prints local HTTP diagnostics with the token redacted; no upstream error body is exposed through the website.
 - `GET /api/health` checks the process without contacting providers.
 - `GET /api/events` returns `events`, `sources`, `failed` and `board`. Each entry in `board.groups` and `board.overflow` is an array of indices into this response's events with the lead first. `board.mode` is `local` or `ai`. Each source reports `ok`, `disabled`, or `error`. Successful feeds remain available during a partial outage. If every enabled feed fails, the HTTP status is 503. Times are Unix milliseconds. For NWS alerts, `expires` is the bulletin freshness cutoff and `end` is the expected hazard end. For `openEnded` events, `end` is a freshness cutoff.
 - `python3 -m unittest discover -s tests -v` runs offline tests using sample provider responses.

@@ -22,3 +22,18 @@ test('older servers keep the four-tile browser fallback', () => {
   assert.equal(board(events).groups.length, 4);
   assert.deepEqual(board(events).overflow, []);
 });
+
+const { frontCopy } = require('../frontend/html/js/live.js');
+test('shorten exact Muni shuttle announcements while preserving the original detail and dates', () => {
+  const title = 'Bus shuttles providing F Line service all day today.';
+  const alert = { kind: 'muni', title, summary: '', detail: title };
+  assert.deepEqual(frontCopy(alert), ['F Line bus shuttles', 'Buses provide service all day.']);
+  assert.equal(alert.detail, title);
+  assert.deepEqual(frontCopy({ ...alert, summary: 'Board at Jones' }), [title, 'Board at Jones']);
+});
+test('format weather and traffic excerpts without modifying original bulletins', () => {
+  assert.deepEqual(frontCopy({ kind: 'alert', title: 'Flood', summary: 'significant flooding' }),
+    ['Flood', 'Significant flooding']);
+  assert.deepEqual(frontCopy({ kind: 'traffic', title: 'I-80 · Fog', summary: 'CHP : Fog on I-80' }),
+    ['I-80 · Fog', 'Fog on I-80']);
+});

@@ -10,11 +10,27 @@ from zoneinfo import ZoneInfo
 PACIFIC = ZoneInfo("America/Los_Angeles")
 LIMIT = 4
 MAX_CANDIDATES = 64
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 
 MAJOR = re.compile(
     r"\b(shuttles?|replac\w*|substitut\w*|suspend\w*|no service|bus bridge|"
     r"blocking|blocked|all lanes|shutdown|closed|closure|flood\w*|detours?|significant delays?)\b", re.I)
+# SFMTA uses short all-caps announcements. Resolve the scope before scoring
+# words such as "closed" that can refer to one stop or an entire tunnel.
+STOP_CHANGE = re.compile(
+    r"\bstop\s+(?:(?:is|has been|temp\.?|temporarily|permanently)\s+)*"
+    r"(?:closed|closure|moved|relocat\w*|discontinued)\b|\btemporary stop\b", re.I)
+SERVICE_CHANGE = re.compile(
+    r"\b(?:shuttles?|bus bridge|replac\w*|substitut\w*|suspend\w*|suspension|"
+    r"no (?:train |rail |bus )?service|tunnel (?:closed|closure)|systemwide|"
+    r"major delays?|significant delays?)\b", re.I)
+INFO_LINK = re.compile(r"\bvisit:?\s+(?:https?://)?(?:www\.)?sfmta\.com/", re.I)
+CROSSING = re.compile(
+    r"\b(?:bay|golden gate|richmond[- ]san rafael|dumbarton|san mateo|carquinez|"
+    r"benicia[- ]martinez) bridge\b|\btunnel\b", re.I)
+FULL_CLOSURE = re.compile(
+    r"\b(?:all lanes (?:are )?(?:blocked|closed)|(?:bridge|tunnel|highway|freeway|road)"
+    r" (?:is )?(?:closed|blocked|closure)|full closure)\b", re.I)
 ROUTINE = re.compile(
     r"\b(stop (?:move|relocat)\w*|stop (?:is |has been )?(?:temporarily )?moved|"
     r"routine maintenance|reminder|promotion)\b", re.I)
@@ -40,8 +56,23 @@ def impact(event):
             if not RESIDUAL.search(text) or re.search(r"\bno (?:residual )?delays?\b", text, re.I):
                 return -1
             return 65
+        if event["kind"] == "muni":
+            if SERVICE_CHANGE.search(text):
+                return 85
+            if STOP_CHANGE.search(text) or INFO_LINK.search(text):
+                return 0
+        else:
+            crossing = CROSSING.search(text)
+            if FULL_CLOSURE.search(text) or "CLOSED" in event.get("roadStates", []):
+                return 90 if event["local"] or crossing else 55
+            if event.get("trafficType") == "CONSTRUCTION":
+                return 40 if event["local"] else 0
+            if event.get("severity", "").lower() == "major":
+                return 75 if event["local"] else 65 if crossing else 52
+            if crossing:
+                return 58
         if MAJOR.search(text):
-            return 85 if event["local"] or re.search(r"\b(bridge|tunnel)\b", text, re.I) else 45
+            return 75 if event["local"] else 45
         if ROUTINE.search(text):
             return 0
     if event.get("urgent"):
@@ -70,6 +101,10 @@ def describe(event):
         "title": compact(event["title"], 160),
         "impact": compact(event.get("summary", ""), 300),
     }
+    if event.get("severity"):
+        data["severity"] = event["severity"]
+    if event.get("roadStates"):
+        data["road_states"] = event["roadStates"]
     if event.get("start"):
         data["start"] = timestamp(event["start"])
     if not event.get("openEnded"):
@@ -107,12 +142,17 @@ class Plan:
             # Prefer a distinct decision over a regional copy of a local hazard.
             choices = []
             covered = {self.events[i]["title"] for group in self.fixed for i in group}
+            local_alerts = any(self.events[g[0]]["kind"] == "alert" and self.events[g[0]]["local"]
+                               for g in self.fixed + self.candidates)
             for group in self.candidates:
                 if len(choices) == self.slots:
                     break
                 lead = self.events[group[0]]
-                if lead["kind"] == "alert" and not lead["local"] and lead["title"] in covered:
-                    continue
+                if lead["kind"] == "alert" and not lead["local"]:
+                    # Leave space on an SF board instead of padding it with
+                    # unrelated regional advisories. AI can still assess them.
+                    if lead["title"] in covered or (local_alerts and not lead.get("urgent")):
+                        continue
                 choices.append(group)
                 covered.update(self.events[i]["title"] for i in group)
         else:
@@ -176,7 +216,7 @@ def prepare(snapshot, now, pins=()):
     def priority(i):
         e = events[i]
         return (-scores[i], bool(e.get("planned")), e.get("severity") != "Extreme",
-                e.get("start") or 0, e["key"])
+                (e.get("start") or 0) * (1 if e.get("planned") else -1), e["key"])
 
     warnings, pinned, ordinary = [], [], []
     pin_order = {key: n for n, key in enumerate(pins)}

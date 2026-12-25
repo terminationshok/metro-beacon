@@ -32,13 +32,18 @@ class UpstreamError(Exception):
 
 
 def request_json(host, path, params=None, headers=None, diagnostic=False):
+    # The traffic service returns JSON as text/plain. Request JSON by query
+    # parameter without constraining the gateway's response media type.
+    accept = "application/geo+json" if host == NWS else "application/json"
+    if path == "/traffic/events" or host == "api.trams.511.org":
+        accept = "*/*"
     if params:
         path += "?" + urlencode(params)
     connection = HTTPSConnection(host, timeout=5)
     try:
         connection.request("GET", path, headers={
             "User-Agent": USER_AGENT,
-            "Accept": "application/geo+json" if host == NWS else "application/json",
+            "Accept": accept,
             **(headers or {}),
         })
         response = connection.getresponse()
@@ -215,25 +220,44 @@ def muni(now, token):
         )
 
 
-def traffic_parameters(token):
-    return {"api_key": token, "format": "json", "status": "ACTIVE",
-            "in_effect_on": "now", "limit": 500}
+def traffic_parameters(token=None):
+    params = {"format": "json", "status": "ACTIVE", "in_effect_on": "now", "limit": 500}
+    if token:
+        params["api_key"] = token
+    return params
 
 
 def traffic(now, token):
     data = request_json("api.511.org", "/traffic/events", traffic_parameters(token))
+    yield from traffic_events(data, now)
+
+
+def trams_traffic(now):
+    # Public agency endpoint. Never pass the gateway token to another host.
+    data = request_json("api.trams.511.org", "/events", traffic_parameters())
+    yield from traffic_events(data, now)
+
+
+def traffic_events(data, now):
     for item in rows(data, "events"):
         headline = clean(item.get("headline"))
         if item.get("status") != "ACTIVE" or not headline:
             continue
         areas = [clean(a.get("name")) for a in item.get("areas") or []]
         local = any(a.lower() in ("san francisco", "san francisco county") for a in areas)
-        roads = [clean(r.get("name")) for r in item.get("roads") or []]
-        road = next(filter(None, roads), "")
-        kind = clean(item.get("event_type")).replace("_", " ").title() or "Traffic"
+        roads = [r for r in item.get("roads") or [] if isinstance(r, dict)]
+        road = next(filter(None, (clean(r.get("name")) for r in roads)), "")
+        # 511 may name one carriageway ("I-80 W") for a two-way incident.
+        if any(re.search(r"\bboth\b|bound and \w+bound", clean(r.get("direction")), re.I) for r in roads):
+            road = re.sub(r" [NESW]B?$", "", road)
+        states = sorted({clean(r.get("state")).upper() for r in roads if clean(r.get("state"))})
+        event_type = clean(item.get("event_type")).upper()
+        subtypes = [clean(s) for s in item.get("event_subtypes") or [] if clean(s)]
+        kind = next(iter(subtypes), event_type.replace("_", " ").title() or "Traffic")
         issued = timestamp(item.get("updated")) or timestamp(item.get("created"))
         yield dict(
             kind="traffic", theme="transit", source="511 Traffic", local=local,
+            trafficType=event_type, severity=clean(item.get("severity")), roadStates=states,
             key="traffic:" + str(item.get("id") or headline), area=", ".join(filter(None, areas)),
             title=" · ".join(filter(None, [road, kind])), summary=headline, detail=headline,
             sent=issued or now, syntheticSent=not issued,

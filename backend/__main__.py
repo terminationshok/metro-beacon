@@ -47,20 +47,26 @@ def main():
             token = load_key("511")
             if not token:
                 parser.error("No 511 key configured")
-            for label, params in (
-                ("Dashboard request", sources.traffic_parameters(token)),
-                ("Minimal JSON request", {"api_key": token, "format": "json"}),
-            ):
-                try:
-                    data = sources.request_json("api.511.org", "/traffic/events", params,
-                                                diagnostic=True)
-                    print(label, "HTTP 200,", len(list(sources.rows(data, "events"))), "events")
-                    if label == "Dashboard request":
-                        return
-                except sources.UpstreamError as exc:
-                    print(label, "HTTP", exc.args[0], exc.diagnostic)
-                except Exception as exc:
-                    print(label, type(exc).__name__)
+            try:
+                data = sources.request_json("api.511.org", "/traffic/events",
+                                            sources.traffic_parameters(token), diagnostic=True)
+                print("511 gateway HTTP 200,", len(list(sources.rows(data, "events"))), "events")
+                return
+            except sources.UpstreamError as exc:
+                print("511 gateway HTTP", exc.args[0], exc.diagnostic)
+                if exc.args[0] != 406:
+                    raise SystemExit(1)
+            except Exception as exc:
+                print("511 gateway", type(exc).__name__)
+                raise SystemExit(1)
+            try:
+                data = sources.request_json("api.trams.511.org", "/events", sources.traffic_parameters())
+                print("511 TRAMS fallback HTTP 200,", len(list(sources.rows(data, "events"))), "events")
+                return
+            except sources.UpstreamError as exc:
+                print("511 TRAMS fallback HTTP", exc.args[0])
+            except Exception as exc:
+                print("511 TRAMS fallback", type(exc).__name__)
             raise SystemExit(1)
         app = Dashboard()
     except (ValueError, OSError) as exc:
