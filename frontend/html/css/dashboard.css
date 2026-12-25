@@ -69,11 +69,60 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-#bay-events.live .live-detail { overflow: auto; overflow-wrap: anywhere; }
+#bay-events.live { height: 100dvh; min-height: 0; }
+#bay-events.live .masthead { flex: 0 0 auto; }
+#bay-events.live .events-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+#bay-events.live .event {
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+#bay-events.live .face { min-height: 0; }
+#bay-events.live .event-copy { margin-top: 0; }
+#bay-events.live .back-head, #bay-events.live .back h2,
+#bay-events.live .back-time, #bay-events.live .back-sources { flex-shrink: 0; }
+#bay-events.live .live-detail { flex: 1 1 0; min-height: 0; overflow: auto; overflow-wrap: anywhere; }
 #bay-events.live .event-bottom > span { overflow: hidden; text-overflow: ellipsis; }
-@media(min-width:571px) {
-  #bay-events.live .event:only-child, #bay-events.live .event:nth-child(3):last-child { grid-column: 1 / -1; }
-  #bay-events.live .events-grid:has(.event:nth-child(2):last-child), #bay-events.live .events-grid:has(.event:only-child) {
-    grid-template-rows: minmax(0, 1fr);
-  }
+#bay-events.live .event:only-child, #bay-events.live .event:nth-child(3):last-child { grid-column: 1 / -1; }
+#bay-events.live .events-grid:has(.event:nth-child(2):last-child), #bay-events.live .events-grid:has(.event:only-child) {
+  grid-template-rows: minmax(0, 1fr);
+}
+@media(max-width:570px), (max-height:669px) {
+  #bay-events.live { padding: 12px; }
+  #bay-events.live .masthead { margin-bottom: 10px; gap: 5px; }
+  #bay-events.live .events-grid { gap: 8px; }
+  #bay-events.live .event { padding: 10px; }
+  #bay-events.live .event-type { left: 10px; top: 9px; font-size: 12px; gap: 4px; }
+  #bay-events.live .event-type svg { width: 16px; height: 16px; }
+  #bay-events.live .event h2 { font-size: clamp(17px, 3vw, 23px); }
+  #bay-events.live .event p { font-size: 12px; }
+  #bay-events.live .event-bottom { margin-top: 6px; gap: 3px; }
+  #bay-events.live .event-bottom > span { white-space: normal; }
+  #bay-events.live .back { gap: 4px; }
+  #bay-events.live .back-head, #bay-events.live .back-time,
+  #bay-events.live .back-sources a { font-size: 11px; }
+}
+@media(max-width:570px) {
+  #bay-events.live .masthead strong { font-size: 20px; }
+  #bay-events.live .current { font-size: 11px; }
+  #bay-events.live .date { font-size: 11px; }
+  #bay-events.live .event-copy h2 { -webkit-line-clamp: 3; }
+  #bay-events.live .event-bottom { flex-direction: column; align-items: flex-start; }
+}
+#bay-events.live .next-event {
+  background: transparent;
+  color: #d7e9f7;
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 0;
+  margin-right: 14px;
+  cursor: pointer;
+  border: 0;
+}
+@media (pointer: coarse) {
+  #bay-events.live .next-event { min-height: 44px; }
 }

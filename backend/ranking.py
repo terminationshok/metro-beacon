@@ -1,0 +1,206 @@
+"""Pure board selection. Group numbers live only within a single prepared snapshot."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
+import json
+import re
+from zoneinfo import ZoneInfo
+
+PACIFIC = ZoneInfo("America/Los_Angeles")
+LIMIT = 4
+MAX_CANDIDATES = 64
+POLICY_VERSION = 1
+
+MAJOR = re.compile(
+    r"\b(shuttles?|replac\w*|substitut\w*|suspend\w*|no service|bus bridge|"
+    r"blocking|blocked|all lanes|shutdown|closed|closure|flood\w*|detours?|significant delays?)\b", re.I)
+ROUTINE = re.compile(
+    r"\b(stop (?:move|relocat)\w*|stop (?:is |has been )?(?:temporarily )?moved|"
+    r"routine maintenance|reminder|promotion)\b", re.I)
+CLEARED = re.compile(r"\b(?:incident cleared|all clear|service (?:has )?resumed|resolved)\b", re.I)
+RESIDUAL = re.compile(r"\b(?:residual|remaining|lingering) delays?\b|\bdelays? (?:remain|continue|persist)", re.I)
+
+
+def digest(data):
+    return sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def timestamp(ms):
+    return datetime.fromtimestamp(ms / 1000, PACIFIC).isoformat(timespec="seconds")
+
+
+def impact(event):
+    """Return zero for routine filler, negative for a cleared incident."""
+    text = event["title"] + " " + event.get("summary", "")
+    if event.get("urgent") and event["local"]:
+        return 100
+    if event["kind"] in ("muni", "traffic"):
+        if event.get("resolved") or CLEARED.search(text):
+            if not RESIDUAL.search(text) or re.search(r"\bno (?:residual )?delays?\b", text, re.I):
+                return -1
+            return 65
+        if MAJOR.search(text):
+            return 85 if event["local"] or re.search(r"\b(bridge|tunnel)\b", text, re.I) else 45
+        if ROUTINE.search(text):
+            return 0
+    if event.get("urgent"):
+        return 60
+    if event["kind"] == "alert":
+        return 70 if event["local"] else 35
+    if event["kind"] == "air":
+        return 30
+    return 50 if event["local"] else 20
+
+
+def group_key(event):
+    if event["kind"] == "alert" and event.get("bulletin"):
+        return ("bulletin", event["bulletin"])
+    return ("event", event["key"])
+
+
+def compact(text, size):
+    return re.sub(r"(?:https?://|www\.)\S+", "", text, flags=re.I).strip()[:size]
+
+
+def describe(event):
+    data = {
+        "source": event["source"], "area": compact(event.get("area", ""), 120),
+        "local": event["local"], "state": "upcoming" if event.get("planned") else "active",
+        "title": compact(event["title"], 160),
+        "impact": compact(event.get("summary", ""), 300),
+    }
+    if event.get("start"):
+        data["start"] = timestamp(event["start"])
+    if not event.get("openEnded"):
+        data["end"] = timestamp(event["end"])
+    return data
+
+
+@dataclass
+class Plan:
+    events: list
+    fixed: list
+    candidates: list
+    unavailable: list
+    now: int
+
+    @property
+    def slots(self):
+        return max(0, LIMIT - len(self.fixed))
+
+    @property
+    def needs_ai(self):
+        return self.slots > 0 and len(self.candidates) > 1
+
+    def validate(self, ids):
+        low = len(self.fixed)
+        if (not isinstance(ids, list) or len(ids) > self.slots
+                or any(type(i) is not int or not low <= i < low + len(self.candidates) for i in ids)
+                or len(set(ids)) != len(ids)):
+            raise ValueError("Invalid selection")
+        return ids
+
+    def board(self, ids=None):
+        """Return groups of indices into this response's events, lead first."""
+        if ids is None:
+            # Prefer a distinct decision over a regional copy of a local hazard.
+            choices = []
+            covered = {self.events[i]["title"] for group in self.fixed for i in group}
+            for group in self.candidates:
+                if len(choices) == self.slots:
+                    break
+                lead = self.events[group[0]]
+                if lead["kind"] == "alert" and not lead["local"] and lead["title"] in covered:
+                    continue
+                choices.append(group)
+                covered.update(self.events[i]["title"] for i in group)
+        else:
+            choices = [self.candidates[i - len(self.fixed)] for i in self.validate(ids)]
+        return {"groups": self.fixed[:LIMIT] + choices, "overflow": self.fixed[LIMIT:],
+                "mode": "local" if ids is None else "ai"}
+
+    def fingerprint(self, policy):
+        def material(index):
+            event = self.events[index]
+            fields = describe(event)
+            if event["kind"] == "air" and "median" in event:
+                # Small sensor fluctuations and sample counts do not change the decision.
+                fields["title"] = int(event["median"] // 5)
+                fields["impact"] = event["samples"] > 1
+            else:
+                fields["text"] = [event["title"], event.get("summary"), event.get("area")]
+            return [event["key"], event.get("urgent", False), event.get("severity"), fields]
+
+        groups = [[material(i) for i in group] for group in self.fixed + self.candidates]
+        return digest([POLICY_VERSION, policy, self.unavailable, len(self.fixed), groups])
+
+    def model_input(self):
+        def group_data(number, group):
+            lead, *others = group
+            data = {"id": number, **describe(self.events[lead])}
+            if others:
+                data["also_covers"] = [describe(self.events[i]) for i in others]
+            return data
+
+        return {
+            "as_of": timestamp(self.now), "slots": self.slots, "unavailable": self.unavailable,
+            "fixed": [group_data(i, g) for i, g in enumerate(self.fixed)],
+            "candidates": [group_data(i, g) for i, g in enumerate(self.candidates, len(self.fixed))],
+        }
+
+
+def prepare(snapshot, now, pins=()):
+    events = list(snapshot["events"])
+    latest = {}
+    for index, event in enumerate(events):
+        if event["kind"] == "forecast":
+            continue  # Already in the masthead.
+        previous = latest.get(event["key"])
+        if previous is None or event["sent"] > events[previous]["sent"]:
+            latest[event["key"]] = index
+
+    groups, scores = {}, {}
+    for i in latest.values():
+        e = events[i]
+        if (e["end"] <= now or e.get("expires", e["end"]) <= now
+                or e.get("cancelled") or e.get("superseded")):
+            continue
+        if e.get("start") and e.get("planned") != (e["start"] > now):
+            # Cached feeds may cross an onset while the worker is running.
+            events[i] = e = dict(e, planned=e["start"] > now)
+        scores[i] = impact(e)
+        if scores[i] >= 0:
+            groups.setdefault(group_key(e), []).append(i)
+
+    def priority(i):
+        e = events[i]
+        return (-scores[i], bool(e.get("planned")), e.get("severity") != "Extreme",
+                e.get("start") or 0, e["key"])
+
+    warnings, pinned, ordinary = [], [], []
+    pin_order = {key: n for n, key in enumerate(pins)}
+    for group in groups.values():
+        group.sort(key=priority)
+        positions = [pin_order[events[i]["key"]] for i in group if events[i]["key"] in pin_order]
+        if any(events[i].get("urgent") and events[i]["local"] for i in group):
+            warnings.append(group)
+        elif positions:
+            pinned.append((min(positions), group))
+        elif scores[group[0]]:
+            ordinary.append(group)
+
+    warnings.sort(key=lambda g: priority(g[0]))
+    ordinary.sort(key=lambda g: priority(g[0]))
+    if len(ordinary) > MAX_CANDIDATES:
+        # Reserve the strongest representative per source and area before filling by impact.
+        sources, areas = {}, {}
+        for group in ordinary:
+            lead = events[group[0]]
+            sources.setdefault(lead["source"], group[0])
+            areas.setdefault((lead["source"], lead.get("area")), group[0])
+        priority_ids = [*sources.values(), *areas.values(), *(g[0] for g in ordinary)]
+        keep = set(list(dict.fromkeys(priority_ids))[:MAX_CANDIDATES])
+        ordinary = [g for g in ordinary if g[0] in keep]
+    unavailable = sorted(k for k, v in snapshot["sources"].items() if v["status"] != "ok")
+    return Plan(events, warnings + [g for _, g in sorted(pinned)], ordinary, unavailable, now)

@@ -8,8 +8,8 @@ python3 -m backend serve
 ```
 
 Open [Metro Beacon](http://127.0.0.1:8000/). Use `serve --port 8080` to change the port.
-The main dashboard requests `/api/events` on page load, ranks San Francisco events first,
-and shows up to four tiles. Reload to refresh. Opening the HTML directly from disk
+The main dashboard requests `/api/events` on page load and every minute. It shows
+up to four tiles. Flip a grouped tile and use Next to read each notice. Opening the HTML directly from disk
 shows the original static preview.
 
 ## Keys
@@ -38,14 +38,74 @@ and an empty variable disables that provider.
 
 Muni includes service changes starting within 48 hours. Traffic covers up to 500
 events currently in effect. PurpleAir reports the median raw concentration in
-µg/m³ across nearby outdoor sensors. The main dashboard does not fetch social
-feeds or use a paid AI service.
+µg/m³ across nearby outdoor sensors. The main dashboard uses official feeds and measurements. The optional ranking worker is the only process that calls OpenAI.
+
+## AI-assisted sorting
+
+The web process always builds a local board. It removes expired records, groups
+matching NWS coastal bulletins, reserves urgent SF hazards and pinned event keys,
+and prioritizes disruptions such as rail replacements. The forecast stays in
+the header. If required groups exceed four, the fourth tile pages through the rest.
+The separate NWS FIFO page is unchanged.
+
+Run the worker from the repository root as the same OS user as the web process.
+Both use that user's home directory. It reads `http://127.0.0.1:8000/api/events`
+through the running server's feed cache. Use `--port` for another loopback port.
+There is no public endpoint to trigger AI spending.
+
+1. Run `python3 -m backend rank --dry-run` for a free local preview. The server
+   must be running. This can refresh expired provider caches.
+2. For the saved SF editorial preferences, install the **shared** profile outside
+   the checkout using the commands below. Built-in SF defaults work without it.
+   The optional `pins` array contains exact public event keys in priority order.
+   The worker accepts only the `shared_sf_bay_area` scope and rejects profiles
+   containing `local_only`. Keep personal profiles offline. The public site has
+   no authenticated personal view.
+3. Give only the worker `OPENAI_API_KEY` through its environment, or use
+   `python3 -m backend set-key openai` at a hidden prompt to save an owner-only
+   `openai.key` alongside the other keys. The worker reads it on each new call.
+4. Run `python3 -m backend rank --shadow` to compare local and AI choices without
+   publishing. This may incur API charges. Run `python3 -m backend rank` to
+   publish. An unchanged shadow result is reusable without another call.
+
+```sh
+mkdir -p -m 700 ~/.config/metro-beacon
+install -m 600 /path/to/neko-ranking.json ~/.config/metro-beacon/neko-ranking.json
+```
+
+After checking the result, a sample crontab entry for Bahamut is
+
+```cron
+*/2 * * * * cd /var/www/sanfranshitshow.com && /usr/bin/python3 -m backend rank
+```
+
+The worker takes an exclusive lock and persists an attempt before each API call.
+Shadow and publish share a five-minute cooldown and 100 attempts per Pacific
+calendar day. The OpenAI socket timeout is eight seconds. Under
+`~/.cache/metro-beacon/` the worker atomically saves the budget and orders.
+Unchanged orders renew without another API call. Orders older than 30 minutes
+or mismatched against current events, feed availability, pins or settings are
+ignored. Stop scheduling the worker to stop spending. Set `METRO_BEACON_AI=0`
+in the web process and worker environments to force immediate local selection
+after restart.
+
+The worker uses the [Responses API](https://developers.openai.com/api/docs/quickstart)
+with [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
+The shared profile can set `request_defaults.model` (default `gpt-6-luna`) and
+`ranking_instructions`. The worker fixes low reasoning effort, 512 output tokens,
+`store: false`, no tools and an integer-ID schema. Up to 64 ordinary groups are
+sent with compact public fields, reserving representation for different sources
+and areas on large feeds. The worker checks the IDs and rechecks the live
+snapshot before publishing. Text, URLs and severity always come from the feeds.
+The CLI reports choices, cache or fallback status and token counts when available.
+Use `python3 -m unittest discover -s tests` and `node --test tests/*.cjs` for offline tests.
 
 ## Operations
 
 - `python3 -m backend check` makes a fresh request to each enabled source and prints status and event count. It exits with code 1 if any enabled feed fails.
+- `python3 -m backend check-traffic` compares the dashboard request with a minimal 511 Traffic JSON request if it fails. It prints local HTTP diagnostics with the token redacted; no upstream error body is exposed through the website.
 - `GET /api/health` checks the process without contacting providers.
-- `GET /api/events` returns `events`, `sources`, and `failed`. Each source reports `ok`, `disabled`, or `error`. Successful feeds remain available during a partial outage. If every enabled feed fails, the HTTP status is 503. Times are Unix milliseconds. For `openEnded` events, `end` is a freshness cutoff.
+- `GET /api/events` returns `events`, `sources`, `failed` and `board`. Each entry in `board.groups` and `board.overflow` is an array of indices into this response's events with the lead first. `board.mode` is `local` or `ai`. Each source reports `ok`, `disabled`, or `error`. Successful feeds remain available during a partial outage. If every enabled feed fails, the HTTP status is 503. Times are Unix milliseconds. For NWS alerts, `expires` is the bulletin freshness cutoff and `end` is the expected hazard end. For `openEnded` events, `end` is a freshness cutoff.
 - `python3 -m unittest discover -s tests -v` runs offline tests using sample provider responses.
 
 For deployment, serve only `frontend/html/` from nginx and proxy `/api/` to a WSGI server.

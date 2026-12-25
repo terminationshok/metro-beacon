@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from wsgiref.util import setup_testing_defaults
 
 from backend import keys, sources
@@ -175,6 +175,39 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(request.call_count, 6)
 
     @patch("backend.sources.request_json")
+    def test_multi_hazard_text_and_times(self, request):
+        base = fixture("api.weather.gov", "/alerts/active")["features"][0]["properties"]
+        description = ("* WHAT...For the Coastal Flood Warning, flooding expected. "
+                       "For the Beach Hazards Statement, sneaker waves. "
+                       "For the High Surf Advisory, large breaking waves of 20 to 25 ft. "
+                       "* WHEN...Saturday until Sunday.")
+        request.return_value = {"features": [{"properties": dict(
+            base, event=title, description=description, onset="2027-01-15T08:30:00Z",
+            ends="2027-01-15T12:00:00Z", id=title
+        )} for title in ("Coastal Flood Warning", "Beach Hazards Statement", "High Surf Advisory")]}
+        records = list(sources.alerts(NOW * 1000))
+        self.assertEqual([r["summary"] for r in records], [
+            "flooding expected.", "sneaker waves.", "large breaking waves of 20 to 25 ft."])
+        for record in records:
+            self.assertTrue(record["planned"])
+            self.assertEqual(record["start"], sources.timestamp("2027-01-15T08:30:00Z"))
+            self.assertEqual(record["end"], sources.timestamp("2027-01-15T12:00:00Z"))
+            self.assertEqual(record["expires"], sources.timestamp(base["expires"]))
+            self.assertIn("For the Coastal Flood Warning", record["detail"])
+        self.assertEqual(list(sources.alerts(sources.timestamp(base["expires"]))), [])
+
+    def test_cached_alerts_stop_at_bulletin_expiry(self):
+        event = dict(end=(NOW + 300) * 1000, expires=(NOW + 1) * 1000)
+        with patch.object(self.app.feeds["NWS alerts"], "fetch", return_value=[event]), \
+                patch.object(self.app.feeds["NWS forecast"], "fetch", return_value=[]), \
+                patch.object(self.app.feeds["Muni"], "fetch", return_value=[]), \
+                patch.object(self.app.feeds["Traffic"], "fetch", return_value=[]), \
+                patch.object(self.app.feeds["PurpleAir"], "fetch", return_value=[]):
+            self.assertEqual(self.app.snapshot()["events"], [event])
+            with patch("time.time", return_value=NOW + 2):
+                self.assertEqual(self.app.snapshot()["events"], [])
+
+    @patch("backend.sources.request_json")
     def test_cancelled_bulletins_and_zone_only_alerts(self, request):
         base = fixture("api.weather.gov", "/alerts/active")["features"][0]["properties"]
         request.return_value = {"features": [
@@ -209,3 +242,19 @@ class DashboardTests(unittest.TestCase):
             list(sources.muni(NOW * 1000, TOKEN))
         self.assertEqual(connect.call_count, 2)
         self.assertEqual(conn.close.call_count, 2)
+
+    @patch("backend.sources.HTTPSConnection")
+    def test_traffic_error_body_only_available_in_opt_in_diagnostic(self, connect):
+        response = connect.return_value.getresponse.return_value
+        response.status = 406
+        response.read.return_value = ("Rejected " + TOKEN + " " + urlencode({"api_key": TOKEN})).encode()
+        with self.assertRaises(sources.UpstreamError) as normal:
+            list(sources.traffic(NOW * 1000, TOKEN))
+        self.assertEqual(normal.exception.diagnostic, "")
+        response.read.assert_not_called()
+        with self.assertRaises(sources.UpstreamError) as debug:
+            sources.request_json("api.511.org", "/traffic/events", sources.traffic_parameters(TOKEN), diagnostic=True)
+        self.assertIn("Rejected", debug.exception.diagnostic)
+        self.assertNotIn(TOKEN, debug.exception.diagnostic)
+        self.assertNotIn(urlencode({"api_key": TOKEN}), debug.exception.diagnostic)
+        self.assertEqual(debug.exception.args, (406,))

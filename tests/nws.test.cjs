@@ -51,6 +51,16 @@ test('coastal bulletins keep instructions and literal source text', () => {
   assert.equal(item.summary, 'High waves.');
   assert.match(item.bulletin, /WHERE\.\.\.Coast\.\n\nMore details\./);
 });
+test('multi-hazard descriptions and bulletin expiration are distinct from hazard times', () => {
+  const description = '* WHAT...For the Coastal Flood Warning, flooding expected. For the High Surf Advisory, large waves. * WHEN...Tomorrow.';
+  const [item] = queue(alert('a', -1, { event: 'High Surf Advisory', description,
+    onset: stamp(60), expires: stamp(60), ends: stamp(1440) }));
+  assert.equal(item.summary, 'large waves.');
+  assert.equal(item.onset, now + 60 * 60000);
+  assert.equal(item.expires, now + 60 * 60000);
+  assert.equal(item.end, now + 1440 * 60000);
+  assert.match(item.bulletin, /Coastal Flood Warning/);
+});
 test('only calls NWS, distinguishing empty results from failed requests', async t => {
   const original = global.fetch;
   t.after(() => { global.fetch = original; });

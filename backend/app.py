@@ -8,7 +8,7 @@ from threading import Lock
 import time
 from urllib.parse import quote
 
-from . import sources
+from . import ranker, sources
 from .keys import load_key
 
 WEB = Path(__file__).resolve().parents[1] / "frontend" / "html"
@@ -82,7 +82,8 @@ class Dashboard:
                 states[name] = {"status": "error", "reason": "timeout"}
             else:
                 states[name], items = tasks[name].result()
-                events.extend(item for item in items if item["end"] > now)
+                events.extend(item for item in items if item["end"] > now
+                              and item.get("expires", item["end"]) > now)
         failed = [name for name, state in states.items() if state["status"] == "error"]
         return {"events": events, "sources": states, "failed": failed}
 
@@ -97,6 +98,7 @@ class Dashboard:
             headers.append(("Allow", "GET, HEAD"))
         elif path == "/api/events":
             result = self.snapshot()
+            ranker.attach_board(result, int(time.time() * 1000))
             if not any(s["status"] == "ok" for s in result["sources"].values()):
                 status = "503 Service Unavailable"
             body = json.dumps(result, allow_nan=False).encode()

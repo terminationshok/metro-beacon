@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile
 
 
 KEY_DIR = Path.home() / ".config" / "metro-beacon"
-PROVIDERS = {"511": "SF511_API_KEY", "purpleair": "PURPLEAIR_API_KEY"}
+PROVIDERS = {"511": "SF511_API_KEY", "purpleair": "PURPLEAIR_API_KEY", "openai": "OPENAI_API_KEY"}
 
 
 def validate(value):
@@ -38,9 +38,13 @@ def load_key(provider):
         return validate(os.environ[variable]) if os.environ[variable] else None
     path = KEY_DIR / (provider + ".key")
     try:
-        info = path.lstat()
+        return validate(read_private(path))
     except FileNotFoundError:
         return None
+
+
+def read_private(path):
+    info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise PermissionError(f"{path} must be a private, owner-only regular file (chmod 600).")
-    return validate(path.read_text(encoding="utf-8"))
+    return path.read_text(encoding="utf-8")

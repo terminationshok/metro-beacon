@@ -224,3 +224,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local Metro Beacon configuration and secrets
+*.key
+neko-*.json

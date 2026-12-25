@@ -1,12 +1,13 @@
 """Only fixed agency endpoints are reachable. Never forward raw provider responses."""
 
 from datetime import datetime
+from hashlib import sha256
 from http.client import HTTPSConnection
 import json
 import math
 import re
 from statistics import median
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote, quote_plus
 
 NWS = "api.weather.gov"
 USER_AGENT = "MetroBeacon/1.0 (https://github.com/terminationshok/metro-beacon)"
@@ -23,10 +24,14 @@ TRAFFIC_URL = "https://511.org/realtime/traffic"
 
 
 class UpstreamError(Exception):
-    """Only report a safe status, never the request URL, response body or headers."""
+    """Report only the HTTP status. Optional diagnostics stay in the local CLI."""
+
+    def __init__(self, status, diagnostic=""):
+        super().__init__(status)
+        self.diagnostic = diagnostic
 
 
-def request_json(host, path, params=None, headers=None):
+def request_json(host, path, params=None, headers=None, diagnostic=False):
     if params:
         path += "?" + urlencode(params)
     connection = HTTPSConnection(host, timeout=5)
@@ -38,7 +43,17 @@ def request_json(host, path, params=None, headers=None):
         })
         response = connection.getresponse()
         if response.status != 200:  # In particular, never follow redirects carrying secrets.
-            raise UpstreamError(response.status)
+            message = ""
+            if diagnostic:
+                # Only the explicit operator diagnostic requests this error body.
+                message = response.read(8192).decode("utf-8", errors="replace")
+                token = (params or {}).get("api_key")
+                if token:
+                    for secret in (token, quote(token, safe=""), quote_plus(token, safe=""),
+                                   json.dumps(token)[1:-1]):
+                        message = message.replace(secret, "[redacted]")
+                message = clean("".join(c if c.isprintable() else " " for c in message))[:500]
+            raise UpstreamError(response.status, message)
         body = response.read(MAX_BYTES + 1)
         if len(body) > MAX_BYTES:
             raise ValueError("Oversized response")
@@ -66,6 +81,20 @@ def rows(data, field):
     return (item for item in values if isinstance(item, dict))
 
 
+def alert_summary(title, detail, headline=""):
+    summary = re.split(r"\s+\*\s*(?:WHERE|WHEN|IMPACTS|ADDITIONAL DETAILS)\b", detail, maxsplit=1, flags=re.I)[0]
+    # Multi-hazard CAP bulletins repeat their WHAT section for each event.
+    # Use that event's clause, keeping the full bulletin on the reverse.
+    clauses = list(re.finditer(
+        r"(?:^|(?<=[.!?])\s+)For the ([^,]+?(?:Warning|Advisory|Watch|Statement|Emergency)),\s*",
+        summary, flags=re.I))
+    for index, clause in enumerate(clauses):
+        if clause[1].casefold() == title.casefold():
+            stop = clauses[index + 1].start() if index + 1 < len(clauses) else len(summary)
+            return summary[clause.end():stop].strip() or headline
+    return headline if clauses and headline else summary or headline
+
+
 def alerts(now):
     data = request_json(NWS, "/alerts/active", {"area": "CA"})
     messages = [item.get("properties") or {} for item in rows(data, "features")]
@@ -78,9 +107,11 @@ def alerts(now):
             continue
         sent = timestamp(p.get("sent"))
         expires = timestamp(p.get("expires"))
-        end = min(timestamp(p.get("ends")) or expires or 0, expires or 0)
+        event_end = timestamp(p.get("ends"))
+        end = event_end or expires or 0
+        start = timestamp(p.get("onset"))
         title = clean(p.get("event"))
-        if not title or end <= now:
+        if not title or end <= now or (expires or 0) <= now:
             continue
         codes = p.get("geocode") or {}
         zones = set(codes.get("UGC") or [])
@@ -92,16 +123,28 @@ def alerts(now):
             continue
         area = clean(p.get("areaDesc"))
         detail = re.sub(r"^\*?\s*WHAT\.{2,}\s*", "", clean(p.get("description") or p.get("headline")), flags=re.I)
-        summary = re.split(r"\s+\*\s*(?:WHERE|WHEN|IMPACTS)\b", detail, flags=re.I)[0]
+        summary = alert_summary(title, detail, clean(p.get("headline")))
         vtec = (p.get("parameters") or {}).get("VTEC") or []
         code = re.search(r"\.([A-Z]{4}\.\w{2}\.\w\.\d{4})\.", vtec[0]) if vtec else None
+        # VTEC identifies a hazard across updates, but one hazard can span
+        # separately issued geographic segments. CAP descriptions can also
+        # cover several distinct hazards in a single coastal bulletin.
+        coverage = ",".join(sorted(zones | counties)) or area
+        office = clean(p.get("sender")) or (code[1][:4] if code else "")
+        bulletin = None
+        if (coverage and detail and title in ("Coastal Flood Warning", "Coastal Flood Advisory",
+                "Beach Hazards Statement", "High Surf Advisory", "High Surf Warning")
+                and f"For the {title},".casefold() in detail.casefold()):
+            bulletin = sha256(json.dumps([office, coverage, detail]).encode()).hexdigest()
         yield dict(
             kind="alert", source="NWS", theme="surf" if re.search(
                 r"surf|beach|coast|tsunami|rip current", title, re.I) else "storm",
-            key="nws:" + (code[1] if code else clean(p.get("id")) or title + area + str(end)),
-            sent=sent, end=end, local=local, area=area, title=title,
+            key="nws:" + (code[1] + ":" + coverage if code else clean(p.get("id")) or title + area + str(end)),
+            bulletin=bulletin, severity=clean(p.get("severity")),
+            sent=sent, end=end, expires=expires, start=start, planned=bool(start and start > now),
+            openEnded=event_end is None, local=local, area=area, title=title,
             urgent=p.get("severity") in ("Severe", "Extreme") or title.endswith("Warning"),
-            summary=summary or clean(p.get("headline")),
+            summary=summary,
             detail=" · ".join(filter(None, [area, detail, clean(p.get("instruction"))])),
             url=SF_FORECAST if local else "https://www.weather.gov/mtr/",
         )
@@ -168,14 +211,17 @@ def muni(now, token):
             key="muni:" + str(item.get("Id") or title or detail), area="San Francisco",
             title=title or "Muni service advisory", summary=detail if detail != title else "",
             detail=detail, planned=start > now, start=start,
-            sent=min(start or now, now), end=end or now + 600000, openEnded=not end, url=MUNI_URL,
+            sent=min(start or now, now), syntheticSent=True, end=end or now + 600000, openEnded=not end, url=MUNI_URL,
         )
 
 
+def traffic_parameters(token):
+    return {"api_key": token, "format": "json", "status": "ACTIVE",
+            "in_effect_on": "now", "limit": 500}
+
+
 def traffic(now, token):
-    data = request_json("api.511.org", "/traffic/events",
-                        {"api_key": token, "format": "json", "status": "ACTIVE",
-                         "in_effect_on": "now", "limit": 500})
+    data = request_json("api.511.org", "/traffic/events", traffic_parameters(token))
     for item in rows(data, "events"):
         headline = clean(item.get("headline"))
         if item.get("status") != "ACTIVE" or not headline:
@@ -185,11 +231,12 @@ def traffic(now, token):
         roads = [clean(r.get("name")) for r in item.get("roads") or []]
         road = next(filter(None, roads), "")
         kind = clean(item.get("event_type")).replace("_", " ").title() or "Traffic"
+        issued = timestamp(item.get("updated")) or timestamp(item.get("created"))
         yield dict(
             kind="traffic", theme="transit", source="511 Traffic", local=local,
             key="traffic:" + str(item.get("id") or headline), area=", ".join(filter(None, areas)),
             title=" · ".join(filter(None, [road, kind])), summary=headline, detail=headline,
-            sent=timestamp(item.get("updated")) or timestamp(item.get("created")) or now,
+            sent=issued or now, syntheticSent=not issued,
             end=now + 600000, openEnded=True, url=TRAFFIC_URL,
         )
 
@@ -211,6 +258,7 @@ def air(now, token):
               f"Raw PM2.5 readings range from {min(samples):.1f} to {max(samples):.1f} µg/m³.")
     yield dict(
         kind="air", theme="air", source="PurpleAir", local=True, key="air", area="San Francisco",
+        median=median(samples), samples=len(samples),
         sent=sent, end=sent + 1800000, openEnded=True, title=f"PM2.5 · {median(samples):.1f} µg/m³",
         summary=f"Median across {len(samples)} outdoor sensors.", detail=detail,
         url="https://map.purpleair.com/",

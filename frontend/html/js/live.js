@@ -1,66 +1,130 @@
-// Use the existing photo tiles as templates. Feed content is always plain text.
-async function loadDashboard(root) {
+// Render agency content as plain text. Selection and grouping come from the server.
+function loadDashboard(root, bindTile, unbindTile) {
   root.classList.add('live');
   const grid = root.querySelector('.events-grid');
-  const templates = new Map([...grid.children].map(tile => [tile.classList[1], tile]));
+  const templates = new Map([...grid.children].map(tile => [[...tile.classList].find(name => name !== 'event'), tile]));
   const status = root.querySelector('.current');
   const date = options => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', ...options });
   const stamp = date({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  root.querySelector('.date').textContent = date({ dateStyle: 'full' }).format(new Date());
+  const day = date({ dateStyle: 'full' });
   grid.replaceChildren();
   status.setAttribute('role', 'status');
   status.textContent = 'San Francisco · Checking sources…';
 
-  function render(event) {
+  function timing(event) {
+    if (event.kind === 'alert' || event.kind === 'muni') {
+      return [
+        event.start ? 'Starts ' + stamp.format(event.start) : '',
+        event.openEnded ? '' : 'Until ' + stamp.format(event.end),
+        event.kind === 'alert' ? 'Issued ' + stamp.format(event.sent) : ''
+      ].filter(Boolean).join(' · ') || event.source;
+    }
+    return event.syntheticSent ? event.source : event.source + ' · ' + stamp.format(event.sent);
+  }
+
+  function render(group, overflow, previous) {
+    const event = group[0];
     const tile = templates.get(event.theme).cloneNode(true);
     const find = selector => tile.querySelector(selector);
     const label = event.kind === 'traffic' ? 'Traffic' : find('.event-type').textContent.trim();
     find('.event-type').lastChild.textContent = ' ' + label;
-    find('.front h2').textContent = find('.back h2').textContent = event.title;
+    find('.front h2').textContent = event.title;
     find('.event-copy p').textContent = event.summary;
-    const timing = event.planned ? 'Starts ' + stamp.format(event.start)
+    find('.event-bottom > span').textContent = event.planned ? 'Starts ' + stamp.format(event.start)
       : event.openEnded ? event.area || event.source : 'Until ' + stamp.format(event.end);
-    find('.event-bottom > span').textContent = timing;
     const button = find('.detail-action');
-    button.replaceChildren('Details ', button.lastElementChild);
+    const count = group.length + overflow.flat().length;
+    button.replaceChildren(count > 1 ? 'Details (+' + (count - 1) + ') ' : 'Details ', button.lastElementChild);
     find('.back-head span').textContent = label;
     find('.return').setAttribute('aria-label', 'Return to ' + label + ' tile');
-    const time = find('.back-time');
-    time.textContent = event.kind === 'muni'
-      ? (event.start ? 'Starts ' + stamp.format(event.start) : 'Muni service advisory') +
-        (event.openEnded ? '' : ' · Until ' + stamp.format(event.end))
-      : event.source + ' · ' + stamp.format(event.sent);
     const detail = document.createElement('p');
     detail.className = 'live-detail';
-    detail.textContent = event.detail;
+    detail.tabIndex = 0;
     const sources = find('.back-sources');
     const link = sources.querySelector('a');
-    link.textContent = event.source + ' ↗';
-    link.href = event.url;
     sources.querySelectorAll(':scope > a:not(:first-child)').forEach(extra => extra.remove());
-    find('.back').replaceChildren(find('.back-head'), find('.back h2'), time, detail, sources);
+    const pages = group.concat(overflow.flat());
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'next-event';
+    function show(index) {
+      const member = pages[index];
+      tile.dataset.member = member.key;
+      find('.back h2').textContent = member.title;
+      find('.back-time').textContent = timing(member);
+      find('.back-head span').textContent = index < group.length ? label : member.source;
+      detail.textContent = member.detail;
+      detail.scrollTop = 0;
+      link.textContent = member.source + ' ↗';
+      link.href = member.url;
+      next.textContent = (index + 1) + ' / ' + pages.length + ' · Next ›';
+      next.onclick = () => show((index + 1) % pages.length);
+    }
+    const back = find('.back');
+    back.replaceChildren(find('.back-head'), find('.back h2'), find('.back-time'), detail, sources);
+    if (pages.length > 1) sources.prepend(next);
+    const sameMember = pages.findIndex(e => e.key === previous?.dataset.member);
+    show(Math.max(0, sameMember));
+    tile.dataset.lead = event.key;
+    bindTile(tile);
+    if (previous?.classList.contains('is-flipped') && sameMember >= 0) {
+      tile.classList.add('is-flipped');
+      find('.front').inert = true;
+      find('.front').setAttribute('aria-hidden', 'true');
+      back.inert = false;
+      back.setAttribute('aria-hidden', 'false');
+    }
     return tile;
   }
 
-  try {
-    const response = await fetch('/api/events', { signal: AbortSignal.timeout(12000) });
-    if (!response.ok) throw new Error('Unavailable');
-    const { events, sources, failed } = await response.json();
-    const { ranked } = BeaconRanking.prepare(events);
-    // Use routine sensor readings to fill space after local disruptions.
-    const air = ranked.find(event => event.kind === 'air');
-    if (air) {
-      ranked.splice(ranked.indexOf(air), 1);
-      ranked.splice(ranked.filter(event => event.local && event.kind !== 'forecast').length, 0, air);
-    }
-    const forecast = ranked.find(event => event.kind === 'forecast');
+  function update({ events, sources, failed, board }) {
+    const { groups, overflow } = BeaconRanking.board(events, board);
+    const forecast = events.find(event => event.kind === 'forecast');
     const heading = ['San Francisco', forecast?.period, forecast?.temperature, forecast?.title];
     if (sources.Muni.status === 'disabled' && sources.PurpleAir.status === 'disabled') heading.push('NWS only');
-    if (failed.length) heading.push('Unavailable · ' + failed.join(', '));
+    for (const name of failed) {
+      const code = sources[name]?.http;
+      heading.push(name + ' unavailable' + (code ? ' (HTTP ' + code + ')' : ''));
+    }
+    if (overflow.length) heading.push(overflow.length + ' more in tile 4');
+    if (!groups.length) heading.push(Object.values(sources).some(s => s.status === 'ok')
+      ? 'No current events from reporting sources' : 'No live data');
     status.textContent = heading.filter(Boolean).join(' · ');
-    if (!ranked.length) status.textContent += ' · No current events from reporting sources';
-    grid.replaceChildren(...ranked.slice(0, BeaconRanking.limit).map(render));
-  } catch {
-    status.textContent = 'San Francisco · Live data unavailable';
+    root.querySelector('.date').textContent = day.format(new Date());
+
+    const old = new Map([...grid.children].map(tile => [tile.dataset.lead, tile]));
+    const tiles = groups.map((group, i) => {
+      const extra = i === groups.length - 1 ? overflow : [];
+      const previous = old.get(group[0].key);
+      const version = JSON.stringify([group, extra]);
+      if (previous?.version === version) return previous;
+      const tile = render(group, extra, previous);
+      tile.version = version;
+      return tile;
+    });
+    for (const tile of old.values()) {
+      if (!tiles.includes(tile)) {
+        unbindTile(tile);
+        tile.remove();
+      }
+    }
+    tiles.forEach((tile, index) => {
+      if (grid.children[index] !== tile) grid.insertBefore(tile, grid.children[index] || null);
+    });
   }
+
+  async function refresh() {
+    try {
+      const response = await fetch('/api/events', { signal: AbortSignal.timeout(12000) });
+      if (!response.ok && response.status !== 503) throw new Error('Unavailable');
+      update(await response.json());
+    } catch {
+      status.textContent = 'San Francisco · Live data unavailable';
+      for (const tile of grid.children) unbindTile(tile);
+      grid.replaceChildren();
+    } finally {
+      setTimeout(refresh, 60000);
+    }
+  }
+  return refresh();
 }

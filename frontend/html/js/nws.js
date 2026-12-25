@@ -50,9 +50,12 @@
     find('.front h2').textContent = find('.back h2').textContent = alert.title;
     find('.front .area').textContent = find('.back .area').textContent = alert.area;
     find('.summary').textContent = alert.summary;
-    find('.event-bottom span').textContent = (alert.end < alert.expires ? 'Ends ' : 'Expires ') + stamp(alert.end);
+    find('.event-bottom span').textContent = alert.onset > Date.now() ? 'Starts ' + stamp(alert.onset)
+      : alert.openEnded ? 'Bulletin expires ' + stamp(alert.expires) : 'Ends ' + stamp(alert.end);
     find('.back-time').textContent = 'Issued ' + stamp(alert.sent) + ' · Effective ' + stamp(alert.effective) +
-      ' · Expires ' + stamp(alert.expires) + ' PT';
+      (alert.onset ? ' · Starts ' + stamp(alert.onset) : '') +
+      (alert.openEnded ? '' : ' · Ends ' + stamp(alert.end)) +
+      ' · Bulletin expires ' + stamp(alert.expires) + ' PT';
     find('.description').textContent = alert.bulletin;
     find('a').href = alert.url;
 
@@ -87,7 +90,7 @@
   function render() {
     const now = Date.now();
     root.querySelector('.date').textContent = date(now);
-    alerts = alerts.filter(alert => alert.end > now);
+    alerts = alerts.filter(alert => alert.end > now && alert.expires > now);
     const visible = alerts.slice(0, 4);
     // Retain unchanged nodes so a refresh doesn't interrupt reading a bulletin.
     for (const tile of [...grid.children]) {
@@ -114,7 +117,7 @@
 
     clearTimeout(expiryTimer);
     if (count) {
-      const next = Math.min(...alerts.map(alert => alert.end));
+      const next = Math.min(...alerts.map(alert => Math.min(alert.end, alert.expires)));
       expiryTimer = setTimeout(render, Math.min(next - now, 2147483647));
     }
   }

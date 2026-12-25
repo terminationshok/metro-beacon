@@ -1,0 +1,24 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { board } = require('../frontend/html/js/ranking.js');
+
+const events = ['alert', 'muni', 'alert', 'air', 'traffic', 'alert', 'alert'].map((kind, i) => ({
+  kind, key: String(i), sent: 10 + i, end: Date.now() + 3600000, local: true,
+  detail: 'different ' + i, title: 'different ' + i
+}));
+
+test('the server owns grouping, order, and overflow, including air placement', () => {
+  const result = board(events, { groups: [[3], [0, 2], [4], [1]], overflow: [[5], [6]] });
+  assert.deepEqual(result.groups, [[events[3]], [events[0], events[2]], [events[4]], [events[1]]]);
+  assert.deepEqual(result.overflow, [[events[5]], [events[6]]]);
+});
+
+test('honor intentionally empty and short selections', () => {
+  assert.deepEqual(board(events, { groups: [] }).groups, []);
+  assert.deepEqual(board(events, { groups: [[1]] }).groups, [[events[1]]]);
+});
+
+test('older servers keep the four-tile browser fallback', () => {
+  assert.equal(board(events).groups.length, 4);
+  assert.deepEqual(board(events).overflow, []);
+});

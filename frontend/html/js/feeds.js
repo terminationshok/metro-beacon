@@ -11,6 +11,18 @@ const BeaconFeeds = (() => {
   const list = value => Array.isArray(value) ? value : [];
   const clean = value => typeof value === 'string' ? value.trim() : '';
 
+  function alertSummary(title, description, headline) {
+    const summary = description.replace(/^\*?\s*WHAT\.{2,}\s*/i, '')
+      .split(/\s+\*\s*(?:WHERE|WHEN|IMPACTS|ADDITIONAL DETAILS)\b/i)[0].replace(/\s+/g, ' ');
+    const labels = [...summary.matchAll(/(?:^|(?<=[.!?])\s+)For the ([^,]+?(?:Warning|Advisory|Watch|Statement|Emergency)),\s*/gi)];
+    const index = labels.findIndex(label => label[1].toLowerCase() === title.toLowerCase());
+    if (index !== -1) {
+      const label = labels[index];
+      return summary.slice(label.index + label[0].length, labels[index + 1]?.index).trim() || headline;
+    }
+    return (labels.length && headline) || summary || headline;
+  }
+
   function inBayArea(p) {
     const codes = [...list(p.geocode?.UGC), ...list(p.affectedZones).map(url => clean(url).split('/').pop())];
     return codes.some(code => zones.has(code) || (/^CAC\d{3}$/.test(code) && counties.has(code.slice(-3)))) ||
@@ -44,15 +56,18 @@ const BeaconFeeds = (() => {
       byId.set(p.id, { key, issued });
       queue.delete(key);
       const expires = Date.parse(p.expires);
-      const end = p.ends ? Math.min(Date.parse(p.ends), expires) : expires;
-      if (p.messageType === 'Cancel' || !(end > now) || !inBayArea(p) || !clean(p.event)) continue;
+      const eventEnd = Date.parse(p.ends);
+      const end = Number.isFinite(eventEnd) ? eventEnd : expires;
+      const onset = Date.parse(p.onset);
+      if (p.messageType === 'Cancel' || !(end > now && expires > now) || !inBayArea(p) || !clean(p.event)) continue;
 
       const title = clean(p.event);
       const description = clean(p.description) || clean(p.headline);
-      const summary = description.replace(/^\*?\s*WHAT\.{2,}\s*/i, '')
-        .split(/\s+\*\s*(?:WHERE|WHEN|IMPACTS)\b/i)[0].replace(/\s+/g, ' ');
+      const summary = alertSummary(title, description, clean(p.headline));
       queue.set(key, {
         id: p.id, title, issued, sent, expires, end, summary,
+        onset: Number.isFinite(onset) ? onset : null,
+        openEnded: !Number.isFinite(eventEnd),
         effective: Date.parse(p.effective) || sent,
         area: clean(p.areaDesc) || 'Bay Area',
         bulletin: [description, clean(p.instruction)].filter(Boolean).join('\n\n'),
