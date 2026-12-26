@@ -93,6 +93,23 @@ def alert_summary(title, detail, headline=""):
     clauses = list(re.finditer(
         r"(?:^|(?<=[.!?])\s+)For the ([^,]+?(?:Warning|Advisory|Watch|Statement|Emergency)),\s*",
         summary, flags=re.I))
+    if title in ("High Surf Advisory", "High Surf Warning"):
+        # Keep measured wave heights with their respective hazards in a shared WHAT section.
+        excerpts = []
+        for index, clause in enumerate(clauses):
+            hazard = clause[1]
+            if hazard.casefold() not in (title.casefold(), "beach hazards statement"):
+                continue
+            stop = clauses[index + 1].start() if index + 1 < len(clauses) else len(summary)
+            sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z])", summary[clause.end():stop].strip())
+            wave = next((s for s in sentences if re.search(r"\bwaves?\b", s, re.I)
+                         and re.search(r"\d\s*(?:ft\b|feet\b)", s, re.I)), None)
+            if wave:
+                excerpts.append((hazard, wave))
+        if any(hazard.casefold() == title.casefold() for hazard, _ in excerpts):
+            excerpts.sort(key=lambda item: item[0].casefold() != title.casefold())
+            return " ".join(wave if hazard.casefold() == title.casefold() else f"{hazard}: {wave}"
+                            for hazard, wave in excerpts)
     for index, clause in enumerate(clauses):
         if clause[1].casefold() == title.casefold():
             stop = clauses[index + 1].start() if index + 1 < len(clauses) else len(summary)

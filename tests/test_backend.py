@@ -229,8 +229,8 @@ class DashboardTests(unittest.TestCase):
     def test_multi_hazard_text_and_times(self, request):
         base = fixture("api.weather.gov", "/alerts/active")["features"][0]["properties"]
         description = ("* WHAT...For the Coastal Flood Warning, flooding expected. "
-                       "For the Beach Hazards Statement, sneaker waves. "
-                       "For the High Surf Advisory, large breaking waves of 20 to 25 ft. "
+                       "For the Beach Hazards Statement, breaking waves of 13 to 20 ft. "
+                       "For the High Surf Advisory, large breaking waves of 20 to 25 ft on well exposed beaches. "
                        "* WHEN...Saturday until Sunday.")
         request.return_value = {"features": [{"properties": dict(
             base, event=title, description=description, onset="2027-01-15T08:30:00Z",
@@ -238,7 +238,9 @@ class DashboardTests(unittest.TestCase):
         )} for title in ("Coastal Flood Warning", "Beach Hazards Statement", "High Surf Advisory")]}
         records = list(sources.alerts(NOW * 1000))
         self.assertEqual([r["summary"] for r in records], [
-            "flooding expected.", "sneaker waves.", "large breaking waves of 20 to 25 ft."])
+            "flooding expected.", "breaking waves of 13 to 20 ft.",
+            "large breaking waves of 20 to 25 ft on well exposed beaches. "
+            "Beach Hazards Statement: breaking waves of 13 to 20 ft."])
         for record in records:
             self.assertTrue(record["planned"])
             self.assertEqual(record["start"], sources.timestamp("2027-01-15T08:30:00Z"))

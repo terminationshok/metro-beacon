@@ -75,15 +75,15 @@ class BoardTests(unittest.TestCase):
                         *(event(str(i), title="Stop moved across the street") for i in range(32)),
                         event("F Market shuttle"), event("Sunny", kind="forecast"))
         plan = ranking.prepare(data, NOW)
-        self.assertEqual(ranker.selection_keys(plan), [coastal[0]["key"], "F Market shuttle", "Wind Advisory"])
-        self.assertEqual(plan.fixed, [[0, 1, 2]])
+        self.assertEqual(ranker.selection_keys(plan), [coastal[2]["key"], "F Market shuttle", "Wind Advisory"])
+        self.assertEqual(plan.fixed, [[2, 0, 1]])
         self.assertTrue(plan.events[3]["planned"])
         self.assertEqual(plan.model_input()["unavailable"], ["Traffic"])
         self.assertNotIn("stop moved", str(plan.model_input()).lower())
         later = ranking.prepare(data, NOW + 2800000)
         self.assertFalse(later.fixed)
         self.assertFalse(later.events[3]["planned"])
-        self.assertIn([1, 2], later.candidates)
+        self.assertIn([2, 1], later.candidates)
         self.assertFalse(any(0 in g for g in later.candidates))
 
     def test_deployed_stop_wording_and_real_service_change(self):

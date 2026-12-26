@@ -23,7 +23,7 @@ test('older servers keep the four-tile browser fallback', () => {
   assert.deepEqual(board(events).overflow, []);
 });
 
-const { frontCopy, frontTiming, detailTiming, pollVisible } = require('../frontend/html/js/live.js');
+const { cardLocation, frontCopy, frontTiming, detailTiming, pollVisible } = require('../frontend/html/js/live.js');
 test('visible dashboard polls, hidden tabs stop and returning resumes immediately', async () => {
   let listener, scheduled, calls = 0;
   const doc = { hidden: false, addEventListener: (_, fn) => { listener = fn; } };
@@ -70,7 +70,8 @@ test('one flood front names each county once and keeps individual reports intact
     summary: 'CHP : Left lane affected in Millbrae', area: 'San Mateo', source: '511 Traffic' };
   const group = [lead, { ...lead, area: 'Marin' }, { ...lead, area: 'San Mateo County' }];
   assert.deepEqual(frontCopy(lead, group),
-    ['US-101 Flooding', 'Marin County · San Mateo County']);
+    ['US-101 Flooding', 'Left lane affected in Millbrae']);
+  assert.equal(cardLocation(lead, group), 'Marin County · San Mateo County');
   assert.deepEqual(frontCopy(lead), ['US-101 N · Flood', 'Left lane affected in Millbrae']);
 });
 test('shorten exact Muni shuttle announcements while preserving the original detail and dates', () => {

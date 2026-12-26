@@ -1,20 +1,25 @@
 function frontCopy(event, group = [event]) {
-  const { title, summary } = event;
-  if (event.floodRoute && group.length > 1) {
-    const counties = group.flatMap(report => report.area.split(','))
-      .map(area => area.trim().replace(/ County$/i, '')).filter(Boolean);
-    const areas = [...new Set(counties)].sort().map(name => name + ' County');
-    return [event.floodRoute + ' Flooding', areas.join(' · ')];
-  }
-  if (event.kind === 'muni' && !summary) {
+  const { title } = event;
+  const summary = event.summary || event.detail || title;
+  if (event.kind === 'muni' && !event.summary) {
     const shuttle = title.match(/^Bus shuttles providing (.+?) service all day(?: today)?\.?$/i);
     if (shuttle) return [shuttle[1] + ' bus shuttles', 'Buses provide service all day.'];
   }
   if (event.kind === 'alert' && summary) {
     return [title, summary[0].toUpperCase() + summary.slice(1)];
   }
-  if (event.kind === 'traffic') return [title, summary.replace(/^(?:CHP|Caltrans)\s*:\s*/i, '')];
+  if (event.kind === 'traffic') return [event.floodRoute && group.length > 1 ? event.floodRoute + ' Flooding' : title, summary.replace(/^(?:CHP|Caltrans)\s*:\s*/i, '')];
   return [title, summary];
+}
+
+function cardLocation(event, group = [event]) {
+  if (event.floodRoute && group.length > 1) {
+    const counties = group.flatMap(report => (report.area || '').split(','))
+      .map(area => area.trim().replace(/ County$/i, '')).filter(Boolean);
+    const areas = [...new Set(counties)].sort().map(name => name + ' County');
+    if (areas.length) return areas.join(' · ');
+  }
+  return event.area || (event.local ? 'San Francisco' : 'Location unavailable');
 }
 
 const eventStamp = new Intl.DateTimeFormat('en-US', {
@@ -132,6 +137,7 @@ function loadDashboard(root, bindTile, unbindTile) {
     const [title, summary] = frontCopy(event, group);
     find('.front h2').textContent = title;
     find('.event-copy p').textContent = summary;
+    find('.front .card-location').textContent = cardLocation(event, group);
     find('.event-bottom > span').textContent = frontTiming(group, feedStates);
     const button = find('.detail-action');
     const count = group.length + overflow.flat().length;
@@ -153,10 +159,10 @@ function loadDashboard(root, bindTile, unbindTile) {
       const member = pages[index];
       tile.dataset.member = member.key;
       find('.back h2').textContent = member.title;
+      find('.back .card-location').textContent = cardLocation(member);
       find('.back-time').textContent = detailTiming(member, feedStates);
       find('.back-head span').textContent = category(member);
-      detail.textContent = member.floodRoute && member.area
-        ? member.area + ' · ' + member.detail : member.detail;
+      detail.textContent = member.detail || member.summary || member.title;
       detail.scrollTop = 0;
       link.textContent = member.source + ' ↗';
       link.href = member.url;
@@ -164,7 +170,7 @@ function loadDashboard(root, bindTile, unbindTile) {
       next.onclick = () => show((index + 1) % pages.length);
     }
     const back = find('.back');
-    back.replaceChildren(find('.back-head'), find('.back h2'), find('.back-time'), detail, sources);
+    back.replaceChildren(find('.back-head'), find('.back h2'), find('.back .card-location'), find('.back-time'), detail, sources);
     if (pages.length > 1) sources.prepend(next);
     const sameMember = pages.findIndex(e => e.key === previous?.dataset.member);
     show(Math.max(0, sameMember));
@@ -246,4 +252,4 @@ function loadDashboard(root, bindTile, unbindTile) {
   return pollVisible(refresh, document, setTimeout, clearTimeout, aiSwitch);
 }
 
-if (typeof module !== 'undefined') module.exports = { frontCopy, frontTiming, detailTiming, pollVisible };
+if (typeof module !== 'undefined') module.exports = { cardLocation, frontCopy, frontTiming, detailTiming, pollVisible };

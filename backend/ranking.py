@@ -248,4 +248,10 @@ def prepare(snapshot, now, pins=()):
         keep = set(list(dict.fromkeys(priority_ids))[:MAX_CANDIDATES])
         ordinary = [g for g in ordinary if g[0] in keep]
     unavailable = sorted(k for k, v in snapshot["sources"].items() if v["status"] != "ok")
+    # Choose the face after reserving and ordering groups by their strongest hazard.
+    # A flood warning still reserves its tile when the surf advisory leads it.
+    for group in groups.values():
+        if len(group) > 1 and events[group[0]].get("bulletin"):
+            surf_order = {"High Surf Warning": 0, "High Surf Advisory": 1}
+            group.sort(key=lambda i: surf_order.get(events[i]["title"], 2))
     return Plan(events, warnings + [g for _, g in sorted(pinned)], ordinary, unavailable, now)
