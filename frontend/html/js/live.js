@@ -1,3 +1,7 @@
+function sameFloodRoute(event, group) {
+  return event.floodRoute && group.length > 1 && group.every(e => e.floodRoute === event.floodRoute);
+}
+
 function frontCopy(event, group = [event]) {
   const { title } = event;
   const summary = event.summary || event.detail || title;
@@ -8,12 +12,12 @@ function frontCopy(event, group = [event]) {
   if (event.kind === 'alert' && summary) {
     return [title, summary[0].toUpperCase() + summary.slice(1)];
   }
-  if (event.kind === 'traffic') return [event.floodRoute && group.length > 1 ? event.floodRoute + ' Flooding' : title, summary.replace(/^(?:CHP|Caltrans)\s*:\s*/i, '')];
+  if (event.kind === 'traffic') return [sameFloodRoute(event, group) ? event.floodRoute + ' Flooding' : title, summary.replace(/^(?:CHP|Caltrans)\s*:\s*/i, '')];
   return [title, summary];
 }
 
 function cardLocation(event, group = [event]) {
-  if (event.floodRoute && group.length > 1) {
+  if (sameFloodRoute(event, group)) {
     const counties = group.flatMap(report => (report.area || '').split(','))
       .map(area => area.trim().replace(/ County$/i, '')).filter(Boolean);
     const areas = [...new Set(counties)].sort().map(name => name + ' County');
@@ -33,13 +37,13 @@ function reportTiming(event, sources = {}) {
     const label = event.kind === 'air' ? 'Measured' : event.kind === 'alert' ? 'Issued' : 'Reported';
     return withTime(label, event.sent);
   }
-  const feed = { alert: 'NWS alerts', muni: 'Muni', traffic: 'Traffic', air: 'PurpleAir' }[event.kind];
+  const feed = { alert: 'NWS alerts', muni: 'Muni', bart: 'BART', traffic: 'Traffic', air: 'PurpleAir' }[event.kind];
   return withTime('Checked', sources[feed]?.checked);
 }
 
 function frontTiming(group, sources = {}) {
   const event = group[0];
-  if (event.floodRoute && group.length > 1) {
+  if (sameFloodRoute(event, group)) {
     const reports = group.filter(e => !e.syntheticSent && validTime(e.sent));
     if (reports.length) return withTime('Latest report', Math.max(...reports.map(e => e.sent)));
   }
@@ -120,8 +124,8 @@ function loadDashboard(root, bindTile, unbindTile) {
   status.setAttribute('role', 'status');
   status.textContent = 'San Francisco · Checking sources…';
 
-  const category = event => event.kind === 'traffic' ? 'Traffic'
-    : templates.get(event.theme).querySelector('.event-type').textContent.trim();
+  const category = event => event.kind === 'traffic' ? (event.highways?.length ? 'Freeways' : 'Traffic')
+    : event.theme === 'transit' ? 'Transit' : templates.get(event.theme).querySelector('.event-type').textContent.trim();
 
   function render(group, overflow, previous, feedStates) {
     const event = group[0];

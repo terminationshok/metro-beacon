@@ -204,9 +204,10 @@ def translated(field):
     return clean(values[0].get("Text")) if values else ""
 
 
-def muni(now, token):
+def transit(now, token, agency):
+    bart = agency == "BA"
     data = request_json("api.511.org", "/transit/servicealerts",
-                        {"api_key": token, "agency": "SF", "format": "json"})
+                        {"api_key": token, "agency": agency, "format": "json"})
     for item in rows(data, "Entities"):
         alert = item.get("Alert")
         if not alert or item.get("IsDeleted"):
@@ -229,12 +230,24 @@ def muni(now, token):
             continue
         start, end = min(windows)
         yield dict(
-            kind="muni", theme="transit", source="Muni via 511", local=True,
-            key="muni:" + str(item.get("Id") or title or detail), area="San Francisco",
-            title=title or "Muni service advisory", summary=detail if detail != title else "",
+            kind="bart" if bart else "muni", theme="transit",
+            source="BART via 511" if bart else "Muni via 511", local=True,
+            routes=[str(e["RouteId"]) for e in alert.get("InformedEntity") or []
+                    if isinstance(e, dict) and e.get("RouteId")],
+            key=("bart:" if bart else "muni:") + str(item.get("Id") or title or detail),
+            area="BART service area" if bart else "San Francisco",
+            title=title or "Transit service advisory", summary=detail if detail != title else "",
             detail=detail, planned=start > now, start=start,
-            sent=min(start or now, now), syntheticSent=True, end=end or now + 600000, openEnded=not end, url=MUNI_URL,
+            sent=min(start or now, now), syntheticSent=True, end=end or now + 600000, openEnded=not end, url="https://www.bart.gov/schedules/advisories" if bart else MUNI_URL,
         )
+
+
+def muni(now, token):
+    return transit(now, token, "SF")
+
+
+def bart(now, token):
+    return transit(now, token, "BA")
 
 
 def traffic_parameters(token=None):
@@ -282,6 +295,7 @@ def traffic_events(data, now):
         issued = timestamp(item.get("updated")) or timestamp(item.get("created"))
         event = dict(
             kind="traffic", theme="transit", source="511 Traffic", local=local,
+            highways=sorted({route for r in roads if (route := highway(r.get("name")))}),
             trafficType=event_type, severity=clean(item.get("severity")), roadStates=states,
             key="traffic:" + str(item.get("id") or headline), area=", ".join(filter(None, areas)),
             title=" · ".join(filter(None, [road, kind])), summary=headline, detail=headline,

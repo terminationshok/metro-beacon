@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 PACIFIC = ZoneInfo("America/Los_Angeles")
 LIMIT = 4
 MAX_CANDIDATES = 64
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 
 MAJOR = re.compile(
     r"\b(shuttles?|replac\w*|substitut\w*|suspend\w*|no service|bus bridge|"
@@ -51,12 +51,12 @@ def impact(event):
     text = event["title"] + " " + event.get("summary", "")
     if event.get("urgent") and event["local"]:
         return 100
-    if event["kind"] in ("muni", "traffic"):
+    if event["kind"] in ("muni", "bart", "traffic"):
         if event.get("resolved") or CLEARED.search(text):
             if not RESIDUAL.search(text) or re.search(r"\bno (?:residual )?delays?\b", text, re.I):
                 return -1
             return 65
-        if event["kind"] == "muni":
+        if event["kind"] in ("muni", "bart"):
             if SERVICE_CHANGE.search(text):
                 return 85
             if STOP_CHANGE.search(text) or INFO_LINK.search(text):
@@ -87,8 +87,10 @@ def impact(event):
 def group_key(event):
     if event["kind"] == "alert" and event.get("bulletin"):
         return ("bulletin", event["bulletin"])
-    if event["kind"] == "traffic" and event.get("floodRoute") and not event.get("planned"):
-        return ("flood", event["floodRoute"])
+    if event["kind"] == "traffic" and (event.get("highways") or event.get("floodRoute")):
+        return ("freeway",)
+    if event["kind"] in ("muni", "bart"):
+        return ("transit",)
     return ("event", event["key"])
 
 
@@ -185,7 +187,8 @@ class Plan:
             lead, *others = group
             data = {"id": number, **describe(self.events[lead])}
             if others:
-                data["also_covers"] = [describe(self.events[i]) for i in others]
+                data["also_covers"] = [describe(self.events[i]) for i in others[:8]]
+                data["report_count"] = len(group)
             return data
 
         return {
@@ -215,7 +218,7 @@ def prepare(snapshot, now, pins=()):
             # Cached feeds may cross an onset while the worker is running.
             events[i] = e = dict(e, planned=e["start"] > now)
         scores[i] = impact(e)
-        if scores[i] >= 0:
+        if scores[i] > 0 or (scores[i] == 0 and e["key"] in pins):
             groups.setdefault(group_key(e), []).append(i)
 
     def priority(i):

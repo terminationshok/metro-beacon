@@ -77,9 +77,10 @@ class Dashboard:
         self.feeds = {
             "NWS alerts": Feed(sources.alerts, 60),
             "NWS forecast": Feed(sources.forecast, 600),
-            # Both endpoints share one token. Two requests per 150s <= 48/hour.
-            "Muni": Feed(sources.muni, 150, token) if token else None,
-            "Traffic": Feed(sources.traffic, 150, token, fallback_406=sources.trams_traffic) if token else None,
+            # Three endpoints share one token: at most 45 requests per hour.
+            "BART": Feed(sources.bart, 240, token) if token else None,
+            "Muni": Feed(sources.muni, 240, token) if token else None,
+            "Traffic": Feed(sources.traffic, 240, token, fallback_406=sources.trams_traffic) if token else None,
             "PurpleAir": Feed(sources.air, 900, air_key) if air_key else None,
         }
         self.workers = ThreadPoolExecutor(max_workers=len(self.feeds))

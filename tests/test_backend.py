@@ -32,6 +32,9 @@ def fixture(host, path, params=None, headers=None):
              "name": "Overnight", "shortForecast": "Fog", "temperature": 51, "temperatureUnit": "F"},
         ]}}
     if path == "/transit/servicealerts":
+        if params["agency"] == "BA":
+            return {"Entities": [{"Id": "1", "Alert": {
+                "HeaderText": {"Translations": [{"Text": "BART delay"}]}}}]}
         text = {"Translations": [{"Language": "es", "Text": "Autobús"},
                                  {"Language": "en", "Text": "F Market shuttle"}]}
         return {"Entities": [{"Id": str(i), "Alert": {"HeaderText": text, "ActivePeriods": periods}}
@@ -101,7 +104,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(status, 200)
         result = json.loads(body)
         self.assertEqual(result["failed"], [])
-        self.assertEqual(len(result["events"]), 5)
+        self.assertEqual(len(result["events"]), 6)
         events = {e["kind"]: e for e in result["events"]}
         self.assertEqual(events["forecast"]["temperature"], "51°F")
         self.assertEqual(events["alert"]["theme"], "surf")
@@ -110,17 +113,18 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(events["traffic"]["local"])
         self.assertEqual(events["muni"]["title"], "F Market shuttle")
         self.assertTrue(events["muni"]["planned"])
+        self.assertEqual(events["bart"]["title"], "BART delay")
         self.assertEqual(events["air"]["aqi"], 65)
         self.assertEqual(events["air"]["sensor"], 62233)
         self.assertEqual(events["air"]["sent"], (NOW - 60) * 1000)
         self.assertEqual(self.call()[1], body)
-        self.assertEqual(request.call_count, 6)
+        self.assertEqual(request.call_count, 7)
         for call in request.call_args_list:
             host, path, *rest = call.args
             if host == "api.511.org":
                 self.assertEqual(rest[0]["api_key"], TOKEN)
                 if path.startswith("/transit"):
-                    self.assertEqual(rest[0]["agency"], "SF")
+                    self.assertIn(rest[0]["agency"], ("SF", "BA"))
             elif host == "api.purpleair.com":
                 self.assertEqual(rest[1], {"X-API-Key": AIR})
                 self.assertEqual(path, "/v1/sensors/62233")
@@ -143,7 +147,7 @@ class DashboardTests(unittest.TestCase):
         def failure(host, path, *args):
             if path == "/traffic/events":
                 raise OSError("Sensitive query " + TOKEN)
-            if path == "/transit/servicealerts":
+            if path == "/transit/servicealerts" and args[0]["agency"] == "SF":
                 return {"Entities": [{"Alert": {"HeaderText": {"Translations": [{"Text": TOKEN}]}}}]}
             if path == "/v1/sensors/62233":
                 raise sources.UpstreamError(429)
@@ -155,9 +159,9 @@ class DashboardTests(unittest.TestCase):
             data = json.loads(body)
             self.assertEqual(data["failed"], ["Muni", "Traffic", "PurpleAir"])
             self.assertEqual(data["sources"]["PurpleAir"]["http"], 429)
-            self.assertEqual(len(data["events"]), 2)
+            self.assertEqual(len(data["events"]), 3)
             self.call()
-            self.assertEqual(request.call_count, 6)
+            self.assertEqual(request.call_count, 7)
 
     def test_traffic_406_uses_public_511_feed_without_token(self):
         def gateway(host, path, params=None, headers=None):
@@ -202,7 +206,7 @@ class DashboardTests(unittest.TestCase):
                     data = json.loads(self.call()[1])
                     self.assertEqual(data["failed"], ["Traffic"])
                     self.assertEqual(data["sources"]["Traffic"]["http"], 503 if code == 406 else 429)
-                    self.assertEqual(request.call_count, 7 if code == 406 else 6)
+                    self.assertEqual(request.call_count, 8 if code == 406 else 7)
 
     @patch("backend.sources.request_json", side_effect=TimeoutError(TOKEN))
     def test_all_failed(self, request):
@@ -223,7 +227,7 @@ class DashboardTests(unittest.TestCase):
         self.call()
         with patch("time.time", return_value=NOW + 601):
             self.assertNotIn("muni", [e["kind"] for e in json.loads(self.call()[1])["events"]])
-        self.assertEqual(request.call_count, 6)
+        self.assertEqual(request.call_count, 7)
 
     @patch("backend.sources.request_json")
     def test_multi_hazard_text_and_times(self, request):

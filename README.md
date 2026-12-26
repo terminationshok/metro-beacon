@@ -17,8 +17,8 @@ Open [localhost:8000](http://127.0.0.1:8000/). To use another port, pass `--port
 | Source | Coverage | Cache lifetime per process |
 | --- | --- | --- |
 | [National Weather Service](https://www.weather.gov/documentation/services-web-api) | Bay Area alerts and the San Francisco forecast | 1 minute for alerts, 10 minutes for the forecast |
-| [511 transit](https://511.org/open-data/transit) | Muni service changes starting within 48 hours | 150 seconds |
-| [511 traffic](https://511.org/open-data/traffic) | Up to 500 active traffic events | 150 seconds |
+| [511 transit](https://511.org/open-data/transit) | Muni and BART service changes starting within 48 hours | 4 minutes |
+| [511 traffic](https://511.org/open-data/traffic) | Up to 500 active traffic events | 4 minutes |
 | [PurpleAir](https://api.purpleair.com/) | 19th & Noe (sensor 62233), 10-minute US EPA PM2.5 AQI calculated from raw readings | 15 minutes |
 
 To enable Muni and traffic, get a [511 token](https://511.org/open-data/token) and run `python3 -m backend set-key 511`. For air quality, run `python3 -m backend set-key purpleair`. Enter each key at the hidden prompt, then restart the backend. PurpleAir requests consume API points.
@@ -33,7 +33,7 @@ Keys are stored as plaintext files with owner-only permissions (0600) under `~/.
 
 ## How notices are selected
 
-The local sorter removes expired notices, reserves space for urgent hazards and pins, and prioritizes disruptions such as rail replacements. It groups matching coastal bulletins and flood reports on the same numbered highway. When required groups exceed four, the fourth tile pages through the rest. Routine stop moves and single-stop closures remain in the raw feed and can be pinned explicitly.
+The local sorter removes expired notices, reserves space for urgent hazards and pins, and prioritizes disruptions such as rail replacements. It groups matching coastal bulletins, numbered-highway reports, and transit notices. When required groups exceed four, the fourth tile pages through the rest. Routine stop moves and single-stop closures remain in the raw feed and can be pinned explicitly.
 
 ### Optional OpenAI ranking
 

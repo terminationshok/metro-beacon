@@ -35,7 +35,7 @@ def response(ids):
 
 
 class BoardTests(unittest.TestCase):
-    def test_highway_floods_share_one_choice_across_counties_and_directions(self):
+    def test_freeways_share_one_choice_across_incident_types_and_counties(self):
         def report(key, road, area, detail, subtype="Flood"):
             return dict(id=key, status="ACTIVE", event_type="INCIDENT", event_subtypes=[subtype],
                         roads=[{"name": road}], areas=[{"name": area}], headline=detail)
@@ -44,21 +44,29 @@ class BoardTests(unittest.TestCase):
             report("a", "US-101 N", "San Mateo", "Millbrae, left lane affected"),
             report("b", "US-101 S", "San Mateo", "Belmont, right lane affected"),
             report("c", "US-101", "Marin", "Both directions at Lucky Dr, right lanes affected"),
-            report("d", "CA-92 E", "San Mateo", "Flood near US-101"),
-            report("e", "US-101 S", "Marin", "Collision near flooding", "Traffic Collision"),
+            report("d", "I-80 E", "San Mateo", "Flood near US-101"),
+            report("e", "I-280 S", "Marin", "Collision near flooding", "Traffic Collision"),
         ]
         data = snapshot(*sources.traffic_events({"events": records}, NOW))
         plan = ranking.prepare(data, NOW)
-        self.assertEqual(plan.board()["groups"], [[0, 1, 2], [3], [4]])
-        flood, _, _ = plan.model_input()["candidates"]
-        self.assertEqual([r["impact"] for r in [flood, *flood["also_covers"]]],
-                         [r["headline"] for r in records[:3]])
-        self.assertEqual(plan.board([flood["id"]])["groups"], [[0, 1, 2]])
-        self.assertEqual(ranking.prepare(data, NOW, pins=["traffic:c"]).fixed, [[0, 1, 2]])
-        data["events"][0]["end"] = NOW
-        data["events"][1]["start"] = NOW + 1000
-        self.assertEqual(ranking.prepare(data, NOW).candidates, [[2], [3], [4], [1]])
-        self.assertEqual(ranking.prepare(data, NOW + 1000).candidates[0], [1, 2])
+        group = [0, 1, 2, 3, 4]
+        self.assertEqual(plan.board()["groups"], [group])
+        candidate, = plan.model_input()["candidates"]
+        self.assertEqual([r["impact"] for r in [candidate, *candidate["also_covers"]]],
+                         [records[i]["headline"] for i in group])
+        self.assertEqual(plan.board([candidate["id"]])["groups"], [group])
+        self.assertEqual(ranking.prepare(data, NOW, pins=["traffic:c"]).fixed, [group])
+        data["events"][4]["end"] = NOW
+        self.assertEqual(ranking.prepare(data, NOW).candidates, [[0, 1, 2, 3]])
+
+    def test_transit_group_contains_muni_and_bart(self):
+        data = snapshot(event("other shuttle", routes=["38"]), event("BART delay", kind="bart"),
+                        event("N Judah shuttle"), event("F shuttle", routes=["F"]),
+                        event("Shuttle service", routes=["J"]))
+        plan = ranking.prepare(data, NOW)
+        group, = plan.board()["groups"]
+        self.assertCountEqual(group, range(5))
+        self.assertEqual(plan.board([0])["groups"], [group])
 
     def test_christmas(self):
         titles = ["Coastal Flood Warning", "Beach Hazards Statement", "High Surf Advisory"]
@@ -107,7 +115,7 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(len(plan.candidates), 3)
         self.assertNotIn("STOP", str(plan.model_input()))
         self.assertEqual(ranker.selection_keys(ranking.prepare(data, NOW, pins=["2"])),
-                         ["coast", "2", "F", "wind"])
+                         ["coast", "F", "wind"])
         self.assertGreater(ranking.impact(event("Muni tunnel closed, stop moved, bus shuttles running")), 0)
 
     def test_traffic_impact_and_recency(self):
@@ -117,7 +125,7 @@ class BoardTests(unittest.TestCase):
                               local=False, kind="traffic", roadStates=["SOME_LANES_CLOSED"]),
                         event("old shuttle", start=NOW - 999), event("new shuttle", start=NOW - 5))
         self.assertEqual(ranker.selection_keys(ranking.prepare(data, NOW)),
-                         ["new shuttle", "old shuttle", "wind", "fog"])
+                         ["new shuttle", "wind", "fog", "ramp"])
         data["events"].append(event("closure", kind="traffic", title="All lanes closed on Bay Bridge",
                                     local=False, trafficType="CONSTRUCTION"))
         self.assertEqual(ranker.selection_keys(ranking.prepare(data, NOW))[0], "closure")
@@ -139,7 +147,7 @@ class BoardTests(unittest.TestCase):
 
     def test_warnings_pins_overflow_and_updates(self):
         items = [event(str(i), urgent=True, kind="alert") for i in range(5)]
-        data = snapshot(*items, event("pin", title="Stop moved"), event("normal"))
+        data = snapshot(*items, event("pin", title="Stop moved"), event("normal", kind="city"))
         plan = ranking.prepare(data, NOW, ["pin", "missing"])
         self.assertFalse(plan.needs_ai)
         self.assertEqual(plan.board()["groups"], [[0], [1], [2], [3]])
@@ -170,8 +178,8 @@ class BoardTests(unittest.TestCase):
         self.assertNotEqual(plan.fingerprint({}), plan.fingerprint({"model": "other"}))
 
     def test_validate_and_refusal(self):
-        plan = ranking.prepare(snapshot(event("urgent", urgent=True), event("a"), event("b"),
-                                        event("c"), event("d")), NOW)
+        plan = ranking.prepare(snapshot(event("urgent", kind="alert", urgent=True), event("a", kind="city"), event("b", kind="city"),
+                                        event("c", kind="city"), event("d", kind="city")), NOW)
         for bad in [None, [True], [0], [2, 2], [1, 2, 3, 4], [-1], [2.0], ["1"], [5]]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 ranker.parse_response(plan, response(bad))
@@ -191,7 +199,7 @@ class BoardTests(unittest.TestCase):
 class TransportTests(unittest.TestCase):
     @patch.object(ranker, "HTTPSConnection")
     def test_stateless_request_and_http_failure(self, connect):
-        plan = ranking.prepare(snapshot(event("a"), event("b")), NOW)
+        plan = ranking.prepare(snapshot(event("a", kind="city"), event("b", kind="city")), NOW)
         body = ranker.payload(plan, {"instructions": "Select IDs", "model": "test"})
         conn = connect.return_value
         reply = conn.getresponse.return_value
@@ -220,7 +228,7 @@ class WorkerTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
-        self.data = snapshot(event("a"), event("b"), event("warning", kind="alert", urgent=True))
+        self.data = snapshot(event("a", kind="city"), event("b", kind="city"), event("warning", kind="alert", urgent=True))
         def start(mock):
             self.addCleanup(mock.stop)
             return mock.start()
@@ -338,7 +346,7 @@ class WorkerTests(unittest.TestCase):
         self.data = snapshot(
             event("a", kind="traffic", floodRoute="US-101"),
             event("b", kind="traffic", floodRoute="US-101"),
-            event("c"), event("d"))
+            event("c", kind="city"), event("d", kind="city"))
         self.fetch.return_value = self.data
         # Local score ties are broken by the stable source key.
         self.model.return_value = response([0, 2])
