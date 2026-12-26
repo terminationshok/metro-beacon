@@ -126,3 +126,56 @@
 @media (pointer: coarse) {
   #bay-events.live .next-event { min-height: 44px; }
 }
+
+#bay-events .masthead.with-menu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+#bay-events .site-menu { position: relative; z-index: 2; }
+#bay-events .site-menu summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #7890a044;
+  border-radius: 7px;
+  color: #eaf1f7;
+  cursor: pointer;
+  list-style: none;
+}
+#bay-events .site-menu summary::-webkit-details-marker { display: none; }
+#bay-events .site-menu summary:hover, #bay-events .site-menu[open] summary {
+  background: #304a60;
+}
+#bay-events .site-menu summary:focus-visible {
+  outline: 2px solid #dcecff;
+  outline-offset: 4px;
+}
+#bay-events .site-menu nav {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  min-width: 160px;
+  padding: 5px;
+  background: #162a3b;
+  border: 1px solid #567083;
+  border-radius: 7px;
+  box-shadow: 0 8px 20px #07152380;
+}
+#bay-events .site-menu a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  color: #eaf1f7;
+  font-size: 14px;
+  text-decoration: none;
+}
+#bay-events .site-menu a:hover, #bay-events .site-menu a:focus-visible { background: #304a60; }
+@media (max-width: 570px) {
+  #bay-events .masthead.with-menu { grid-template-columns: minmax(0, 1fr) auto; }
+  #bay-events .masthead.with-menu > div { grid-column: 1; grid-row: 1; }
+  #bay-events .masthead.with-menu .date { grid-column: 1; grid-row: 2; }
+  #bay-events .site-menu { grid-column: 2; grid-row: 1 / 3; align-self: start; }
+}

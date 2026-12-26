@@ -1,5 +1,17 @@
 (() => {
   const root = document.getElementById('bay-events');
+  const menu = root.querySelector('.site-menu');
+  if (menu) {
+    document.addEventListener('click', event => {
+      if (!menu.contains(event.target)) menu.open = false;
+    });
+    menu.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      }
+    });
+  }
   const observer = new ResizeObserver(entries => {
     for (const { target: tile } of entries) {
       const { clientWidth: w, clientHeight: h } = tile;

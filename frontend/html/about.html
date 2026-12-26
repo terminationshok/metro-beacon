@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>About us · Metro Beacon</title>
+  <meta name="theme-color" content="#0a1725">
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+  <link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="48x48" href="icons/favicon-48.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+  <link rel="icon" type="image/png" sizes="96x96" href="icons/favicon-96.png">
+  <link rel="icon" type="image/png" sizes="128x128" href="icons/favicon-128.png">
+  <link rel="icon" type="image/png" sizes="256x256" href="icons/favicon-256.png">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg">
+  <link rel="apple-touch-icon" sizes="57x57" href="icons/apple-touch-icon-57.png">
+  <link rel="apple-touch-icon" sizes="60x60" href="icons/apple-touch-icon-60.png">
+  <link rel="apple-touch-icon" sizes="72x72" href="icons/apple-touch-icon-72.png">
+  <link rel="apple-touch-icon" sizes="76x76" href="icons/apple-touch-icon-76.png">
+  <link rel="apple-touch-icon" sizes="114x114" href="icons/apple-touch-icon-114.png">
+  <link rel="apple-touch-icon" sizes="120x120" href="icons/apple-touch-icon-120.png">
+  <link rel="apple-touch-icon" sizes="144x144" href="icons/apple-touch-icon-144.png">
+  <link rel="apple-touch-icon" sizes="152x152" href="icons/apple-touch-icon-152.png">
+  <link rel="apple-touch-icon" sizes="167x167" href="icons/apple-touch-icon-167.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon-180.png">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/about.css">
+</head>
+<body>
+  <main class="about-page">
+    <a class="dashboard-link" href="index.html">← Metro Beacon</a>
+    <h1>About us</h1>
+    <p>Metro Beacon brings together local events and advisories from authoritative sources across San Francisco and the Bay Area.</p>
+
+    <section aria-labelledby="data-sources">
+      <h2 id="data-sources">Data sources</h2>
+      <ul>
+        <li><a href="https://www.weather.gov/mtr/">National Weather Service Bay Area</a> for weather forecasts and alerts.</li>
+        <li><a href="https://511.org/open-data">511 SF Bay</a> for <a href="https://www.sfmta.com/getting-around/muni/muni-alerts">SFMTA Muni</a> notices and regional traffic events, with the 511 TRAMS feed as a traffic fallback.</li>
+        <li><a href="https://map.purpleair.com/">PurpleAir</a> for nearby outdoor air-quality readings.</li>
+        <li><a href="https://openai.com/">OpenAI</a> for optional AI-assisted event ranking.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="image-credits">
+      <h2 id="image-credits">Photography and artwork</h2>
+      <ul>
+        <li><strong>Signal tower icon</strong> by <a href="https://www.flaticon.com/authors/magnific">Magnific</a> on <a href="https://www.flaticon.com/">Flaticon</a>, traced into SVG and adapted for web icons.</li>
+        <li><strong>Coast and surf, air quality</strong> — original photography by Dan Cote. The photos are cropped and the surf photo is color-corrected.</li>
+        <li><strong>Muni</strong> — <a href="https://commons.wikimedia.org/wiki/File:F_Line_Car_1057.jpg">F Line Car 1057</a> by Chris6d, via Wikimedia Commons, licensed <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, cropped to fit.</li>
+        <li><strong>Weather and traffic illustrations</strong> — AI-generated artwork created with OpenAI for Metro Beacon.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="code-credits">
+      <h2 id="code-credits">Open source and software</h2>
+      <ul>
+        <li><a href="https://github.com/terminationshok/metro-beacon">Metro Beacon source code</a>, released under the <a href="https://github.com/terminationshok/metro-beacon/blob/main/LICENSE">GNU Affero General Public License v3.0</a>.</li>
+        <li><a href="https://lucide.dev/">Lucide</a> for dashboard icons (<a href="https://lucide.dev/license">license and credits</a>).</li>
+        <li><a href="https://www.python.org/">Python</a> and its standard library for the backend.</li>
+        <li><a href="https://nginx.org/">nginx</a> and <a href="https://gunicorn.org/">Gunicorn</a> for web hosting and serving the application.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

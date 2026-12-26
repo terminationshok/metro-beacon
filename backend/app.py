@@ -16,6 +16,12 @@ ASSETS = {
     "index.html", "css/dashboard.css", "js/dashboard.js", "js/ranking.js", "js/live.js",
     "nws.html", "css/nws.css", "js/nws.js", "js/feeds.js",
     "images/air-quality.webp", "images/muni.jpg", "images/surf.webp", "images/weather-atlas.jpg",
+    "about.html", "css/about.css", "favicon.ico", "favicon.svg", "apple-touch-icon.png",
+    "site.webmanifest",
+    *(f"icons/favicon-{size}.png" for size in (16, 32, 48, 64, 96, 128, 256)),
+    *(f"icons/apple-touch-icon-{size}.png" for size in (57, 60, 72, 76, 114, 120, 144, 152, 167, 180)),
+    *(f"icons/icon-{size}.png" for size in (72, 96, 128, 144, 152, 192, 384, 512)),
+    "icons/maskable-192.png", "icons/maskable-512.png",
 }
 
 
@@ -121,7 +127,8 @@ class Dashboard:
         elif path == "/" or (path.startswith("/") and path[1:] in ASSETS):
             name = "index.html" if path == "/" else path[1:]
             body = (WEB / name).read_bytes()
-            mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            mime = ("application/manifest+json" if name == "site.webmanifest"
+                    else mimetypes.guess_type(name)[0] or "application/octet-stream")
         else:
             status, body = "404 Not Found", b'{"error":"not found"}'
         start_response(status, headers + [("Content-Type", mime), ("Content-Length", str(len(body)))])
