@@ -1,155 +1,125 @@
 # Metro Beacon
 
-Run the dashboard from the repository root with Python 3.9+ on macOS or Linux.
-The development server uses only the Python standard library.
+Metro Beacon shows San Francisco weather alerts, Muni service changes, traffic incidents, and local air quality. The dashboard groups related notices into four tiles or fewer. Flip a tile and select **Next** to read the individual reports.
+
+## Run locally
+
+From the repository root, start the server with Python 3.9 or later. It uses the standard library.
 
 ```sh
 python3 -m backend serve
 ```
 
-Open [Metro Beacon](http://127.0.0.1:8000/). Use `serve --port 8080` to change the port.
-The main dashboard requests `/api/events` on page load and every minute. It shows
-up to four tiles. Flip a grouped tile and use Next to read each notice. Opening the HTML directly from disk
-shows the original static preview.
+Open [localhost:8000](http://127.0.0.1:8000/). To use another port, pass `--port 8080` to `serve`. Weather alerts and forecasts work immediately.
 
-## Keys
+## Data sources
 
-NWS works without a key. To enable Muni and traffic, run the first command below
-and paste a [511 token](https://511.org/open-data/token) at the hidden prompt.
-The second command enables optional PurpleAir readings and uses PurpleAir API points.
-Restart the server after changing either key.
+| Source | Coverage | Cache lifetime per process |
+| --- | --- | --- |
+| [National Weather Service](https://www.weather.gov/documentation/services-web-api) | Bay Area alerts and the San Francisco forecast | 1 minute for alerts, 10 minutes for the forecast |
+| [511 transit](https://511.org/open-data/transit) | Muni service changes starting within 48 hours | 150 seconds |
+| [511 traffic](https://511.org/open-data/traffic) | Up to 500 active traffic events | 150 seconds |
+| [PurpleAir](https://api.purpleair.com/) | Median raw PM2.5 concentration across nearby outdoor sensors, in µg/m³ | 15 minutes |
 
-```sh
-python3 -m backend set-key 511
-python3 -m backend set-key purpleair
-```
+To enable Muni and traffic, get a [511 token](https://511.org/open-data/token) and run `python3 -m backend set-key 511`. For air quality, run `python3 -m backend set-key purpleair`. Enter each key at the hidden prompt, then restart the backend. PurpleAir requests consume API points.
 
-These commands write **plaintext**, owner-only files (mode 0600) under
-`~/.config/metro-beacon/`, outside the repository and the web root.
-Rerun a command to rotate a key. Remove the corresponding file to disable it.
-A deployment can supply environment variables instead. They override local files,
-and an empty variable disables that provider.
+Keys are stored as plaintext files with owner-only permissions (0600) under `~/.config/metro-beacon/`. Rerun `set-key` to rotate a key. Environment variables override the corresponding files. An empty variable disables the provider.
 
-| Data | Local file | Environment variable | Cache per process |
-| --- | --- | --- | --- |
-| [NWS](https://www.weather.gov/documentation/services-web-api) Bay Area alerts and San Francisco forecast | None | None | 60 seconds for alerts, 10 minutes for forecast |
-| [Muni service alerts](https://511.org/open-data/transit) and [active traffic events](https://511.org/open-data/traffic) | `511.key` | `SF511_API_KEY` | 150 seconds per endpoint |
-| [PurpleAir](https://api.purpleair.com/) outdoor PM2.5 around San Francisco | `purpleair.key` | `PURPLEAIR_API_KEY` | 15 minutes |
+| Provider | Key file | Environment variable |
+| --- | --- | --- |
+| 511 | `511.key` | `SF511_API_KEY` |
+| PurpleAir | `purpleair.key` | `PURPLEAIR_API_KEY` |
+| OpenAI | `openai.key` | `OPENAI_API_KEY` |
 
-Muni includes service changes starting within 48 hours. Traffic covers up to 500
-events currently in effect. On HTTP 406 only, the server tries the public
-[511 TRAMS events feed](https://api.trams.511.org/) with the same filters and
-no token. A successful fallback reports `provider: "511 TRAMS"` and
-`primaryHttp: 406` under `sources.Traffic`. Other failures, including quota and
-authorization errors, leave the feed unavailable. PurpleAir reports the median raw concentration in
-µg/m³ across nearby outdoor sensors. The main dashboard uses official feeds and measurements. The optional ranking worker is the only component that calls OpenAI.
+## How notices are selected
 
-## AI-assisted sorting
+The local sorter removes expired notices, reserves space for urgent hazards and pins, and prioritizes disruptions such as rail replacements. It groups matching coastal bulletins and flood reports on the same numbered highway. When required groups exceed four, the fourth tile pages through the rest. Routine stop moves and single-stop closures remain in the raw feed and can be pinned explicitly.
 
-The web process always builds a local board. It removes expired records, groups
-matching NWS coastal bulletins, reserves urgent SF hazards and pinned event keys,
-and prioritizes disruptions such as rail replacements. Active 511 flood reports
-on the same numbered highway share one tile across directions and counties
-before either sorter runs. Flip the tile and use Next for each report. Routine stop moves,
-single-stop closures and generic information links stay in the raw feed and
-are excluded from suggestions. Explicit pins still work. The forecast stays in
-the header. If required groups exceed four, the fourth tile pages through the rest.
-The separate NWS FIFO page is unchanged.
+### Optional OpenAI ranking
 
-The running Python web process schedules ranking in a single background thread
-when a visible dashboard requests `/api/events?view=1`. It checks at most once
-per minute while visitors are active and shares the existing agency feed cache.
-The board returns immediately after loading the feeds, using local or previously
-ranked choices while OpenAI runs in the background. The browser checks again
-after five seconds while a ranking is pending, otherwise once a minute. Hidden
-tabs stop polling and refresh on becoming visible. Without viewer requests there
-are no scheduled feed refreshes or AI calls. No cron job is required.
+Run `python3 -m backend set-key openai` to enable ranking. A visible dashboard requests a ranking check at most once a minute. Visitors see the local or last valid selection while the worker runs. Urgent hazards and pins keep priority. The worker selects groups by ID. Notice text, severity, and links come from the original feeds.
 
-Plain `/api/events` requests, HEAD requests and health checks do not schedule
-ranking. Anyone can view the public dashboard, so the shared cooldown and daily
-budget below also apply to viewer-triggered calls.
+Ranking shares a five-minute cooldown and a limit of 100 attempts per Pacific calendar day across visitors and manual runs. The worker saves its budget and selections under `~/.cache/metro-beacon/`. Set `METRO_BEACON_AI=0` and restart the backend to use local selection exclusively.
 
-The optional manual worker remains available for diagnostics. Run it from the
-repository root as the same OS user as the web process. It reads
-`http://127.0.0.1:8000/api/events` through the server's feed cache. Use `--port`
-for another loopback port.
-
-1. Run `python3 -m backend rank --dry-run` for a free local preview. The server
-   must be running. This can refresh expired provider caches.
-2. For the saved SF editorial preferences, install the **shared** profile outside
-   the checkout using the commands below. Built-in SF defaults work without it.
-   The optional `pins` array contains exact public event keys in priority order.
-   The worker accepts only the `shared_sf_bay_area` scope and rejects profiles
-   containing `local_only`. Keep personal profiles offline. The public site has
-   no authenticated personal view.
-3. Give the backend `OPENAI_API_KEY` through its environment, or use
-   `python3 -m backend set-key openai` at a hidden prompt to save an owner-only
-   `openai.key` alongside the other keys. The worker reads it on each new call.
-4. Open the dashboard to rank automatically. Optionally run
-   `python3 -m backend rank --shadow` to compare local and AI choices without
-   publishing that result. This may incur API charges. Run
-   `python3 -m backend rank` for a manual publish. An unchanged shadow result
-   is reusable without another call.
+For custom preferences, install a shared profile under the backend user's account. The built-in SF preferences apply when the file is absent.
 
 ```sh
 mkdir -p -m 700 ~/.config/metro-beacon
 install -m 600 /path/to/Metro-beacon-ranking.json ~/.config/metro-beacon/Metro-beacon-ranking.json
 ```
 
-Existing installations can rename `neko-ranking.json` to
-`Metro-beacon-ranking.json`. The worker recognizes the old filename if the
-new one is absent.
+Use scope `shared_sf_bay_area` for this public dashboard. The optional `pins` array lists exact public event keys in priority order. The profile also accepts `request_defaults.model` and `ranking_instructions`.
 
-The worker takes an exclusive lock and persists an attempt before each API call.
-Shadow and publish share a five-minute cooldown and 100 attempts per Pacific
-calendar day. The OpenAI socket timeout is eight seconds. Under
-`~/.cache/metro-beacon/` the worker atomically saves the budget and orders.
-Unchanged orders renew without another API call. When feeds change, the web
-process keeps surviving AI choices by their source event keys while the worker
-refreshes the order. New urgent events and pins take precedence, expired or
-cleared events disappear, and local suggestions can fill vacated slots.
-Retained orders are marked with `board.retained: true` and are never renewed
-until the worker validates or replaces the decision. Orders older than 30
-minutes or made under different ranking settings are ignored.
-Set `METRO_BEACON_AI=0` in the web process and worker environments to stop
-AI spending and force immediate local selection after restart.
+To inspect ranking manually, start the backend and run one of these commands as the same OS user. Add `--port` if the backend uses a different port.
 
-The worker uses the [Responses API](https://developers.openai.com/api/docs/quickstart)
-with [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
-The shared profile can set `request_defaults.model` (default `gpt-6-luna`) and
-`ranking_instructions`. The worker fixes low reasoning effort, 512 output tokens,
-`store: false`, no tools and an integer-ID schema. Up to 64 ordinary groups are
-sent with compact public fields, reserving representation for different sources
-and areas on large feeds. The worker checks the IDs and rechecks the live
-snapshot before publishing. Text, URLs and severity always come from the feeds.
-The CLI reports choices, cache or fallback status and token counts when available.
-Use `python3 -m unittest discover -s tests` and `node --test tests/*.cjs` for offline tests.
+| Command | Result |
+| --- | --- |
+| `python3 -m backend rank --dry-run` | Preview local choices. This can refresh expired feed caches. |
+| `python3 -m backend rank --shadow` | Compare local and AI choices without publishing. An API call may incur charges. |
+| `python3 -m backend rank` | Publish the selection, reusing a valid cached result when available. |
 
-## Operations
+## API and diagnostics
 
-After restarting the backend, check the deployed
-[dashboard](http://sanfranshitshow.com/) and [event response](http://sanfranshitshow.com/api/events).
-The following shows the selection mode, traffic source and tile titles without
-printing any credentials. Run the same check with the loopback URL to compare
-the application against nginx.
+- `GET /api/health` checks the backend process without contacting providers.
+- `GET /api/events` returns notices in `events` and provider status in `sources`. Each group in `board.groups` or `board.overflow` lists indices into the same response's `events` array, with the lead notice first. Available feeds continue to serve during a partial outage. HTTP 503 means every enabled feed failed.
+- `GET /api/events?view=1` also schedules a ranking check. The dashboard polls once a minute while visible, or every five seconds while `board.refreshing` is true.
+
+Times are Unix milliseconds. For NWS alerts, `expires` marks bulletin freshness and `end` marks the expected end of the hazard. For open-ended events, `end` is a freshness cutoff.
+
+Run `python3 -m backend check` to request each enabled feed and print its status and event count. For traffic errors, use `python3 -m backend check-traffic`. A 406 response from the 511 gateway triggers a retry against the public TRAMS feed. Quota and authorization errors leave traffic unavailable.
+
+Run the offline tests from the repository root:
 
 ```sh
-curl -fsS http://sanfranshitshow.com/api/events | python3 -c '
-import json, sys
-data = json.load(sys.stdin)
-print(data["board"]["mode"], data["sources"]["Traffic"])
-for group in data["board"]["groups"]:
-    print([data["events"][i]["title"] for i in group])'
+python3 -m unittest discover -s tests
+node --test tests/*.cjs
 ```
 
-- `python3 -m backend check` makes a fresh request to each enabled source and prints status and event count. It exits with code 1 if any enabled feed fails.
-- `python3 -m backend check-traffic` checks the 511 gateway and, on HTTP 406, the public traffic fallback. It prints local HTTP diagnostics with the token redacted; no upstream error body is exposed through the website.
-- `GET /api/health` checks the process without contacting providers.
-- `GET /api/events` returns `events`, `sources`, `failed` and `board`. Each entry in `board.groups` and `board.overflow` is an array of indices into this response's events with the lead first. `board.mode` is `local` or `ai`. Add `?view=1` for the visible dashboard's heartbeat. `board.refreshing: true` means a ranking check is running in the background and the board is awaiting a fresh decision. Each source reports `ok`, `disabled`, or `error`. Successful feeds remain available during a partial outage. If every enabled feed fails, the HTTP status is 503. Times are Unix milliseconds. For NWS alerts, `expires` is the bulletin freshness cutoff and `end` is the expected hazard end. For `openEnded` events, `end` is a freshness cutoff.
-- `python3 -m unittest discover -s tests -v` runs offline tests using sample provider responses.
+## Deploy with a GitHub webhook
 
-For deployment, serve only `frontend/html/` from nginx and proxy `/api/` to a WSGI server.
-For example, with Gunicorn installed, run `gunicorn --workers 1 --threads 8 --bind 127.0.0.1:8000 'backend.app:Dashboard()'`.
-One process shares cached requests across visitors. At continuous use the two 511 feeds
-together make at most 48 requests per hour per running process. Restarts, manual checks
-and additional processes consume more of the [default 60-request allowance](https://511.org/open-data/faqs).
+A push to `main` triggers a signed GitHub webhook. The receiver checks the signature, repository name, and branch before queuing the commit. The update script fetches `origin/main`, fast-forwards a clean checkout, and publishes the contents of the committed `frontend/html/` tree directly into the nginx document root. It then restarts the backend and checks `/api/health`. Nginx serves static files and forwards API requests to the backend on loopback.
+
+### Prepare the host
+
+The [deployment examples](examples/deployment/) assume Linux with systemd, Bash, Python 3.9+, Git, tar, rsync, flock, curl, sudo, and nginx. They use a dedicated account and group named `metro-beacon`. Give the account a writable home for provider keys and deployment state. Clone your repository into `/srv/metro-beacon` as that account, check out `main`, and verify it can fetch from `origin` without a password prompt.
+
+Create a dedicated, empty document root at `/var/www/metro-beacon`, writable by the service account and readable by nginx. **The updater uses rsync with deletion enabled.** Files in this directory that are absent from the published frontend will be removed on deployment.
+
+### Install the receiver and services
+
+Run these installation commands from the repository root. First edit the example [receiver](examples/deployment/webhook.py) and replace `OWNER/REPOSITORY` with the GitHub repository's full name. If you choose different paths or a different service account, update the example files together.
+
+```sh
+sudo install -d /usr/local/libexec
+sudo install -m 0755 examples/deployment/update.sh /usr/local/libexec/metro-beacon-update
+sudo install -m 0644 examples/deployment/webhook.py /usr/local/libexec/metro-beacon-webhook.py
+sudo install -m 0644 examples/deployment/*.service /etc/systemd/system/
+sudo visudo -cf examples/deployment/metro-beacon.sudoers
+sudo install -m 0440 examples/deployment/metro-beacon.sudoers /etc/sudoers.d/metro-beacon
+```
+
+The [sudoers rule](examples/deployment/metro-beacon.sudoers) allows the updater to restart the dashboard service without an interactive password. Generate a random webhook secret with a password manager and save it as a single line in `/etc/metro-beacon/webhook.secret`. Create the parent directory first. Set the file owner and group to `root:metro-beacon` and its mode to `0640`. Use the same secret in GitHub.
+
+Enable both services and run the [updater](examples/deployment/update.sh) once to populate the web root and verify backend startup.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now metro-beacon.service metro-beacon-webhook.service
+sudo -u metro-beacon -H /usr/local/libexec/metro-beacon-update
+```
+
+### Configure nginx and GitHub
+
+1. Adapt the [nginx server block](examples/deployment/nginx.conf) to your domain and existing TLS certificate. Install it in your distribution's enabled nginx configuration, run `sudo nginx -t`, then `sudo systemctl reload nginx`. The exact webhook location forwards both deliveries and commit-status queries.
+2. In the repository's **Settings → Webhooks → Add webhook**, enter `https://dashboard.example.com/hooks/metro-beacon` using your domain. Select **application/json**, enter the shared secret, enable SSL verification, and select **Just the push event**. A signed ping should return HTTP 200 in **Recent Deliveries**.
+3. For deployment notifications, adapt the [example Actions workflow](examples/deployment/deployment.yml) to your HTTPS endpoint and save it as `.github/workflows/deployment.yml`. In your personal GitHub notification settings, enable **Email** under **Actions** and clear **Only notify for failed workflows** to receive both outcomes for runs you trigger.
+
+### Verify a deployment
+
+Push a commit to `main`. **HTTP 202** in GitHub means the receiver queued the push. The workflow polls the same URL with `?commit=<full-commit-sha>` for up to five minutes. A successful response includes the deployed SHA. Closely spaced pushes can share a deployment when the deployed revision contains each requested commit.
+
+| Symptom | Where to look |
+| --- | --- |
+| GitHub shows HTTP 401 | Check that GitHub and the receiver use the same secret. Restart the webhook service after rotating the file. |
+| The delivery succeeded but the workflow failed or timed out | Read `journalctl -u metro-beacon-webhook.service -n 50`. Check the checkout branch, tracked changes, fetch access, and restart permissions. |
+| The dashboard loads but the API is unavailable | Check `curl -fsS http://127.0.0.1:8000/api/health` on the host and read `journalctl -u metro-beacon.service -n 50`. |

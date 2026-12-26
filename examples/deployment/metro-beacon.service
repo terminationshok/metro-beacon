@@ -1,0 +1,13 @@
+[Unit]
+Description=Metro Beacon dashboard
+After=network.target
+
+[Service]
+User=metro-beacon
+WorkingDirectory=/srv/metro-beacon
+ExecStart=/usr/bin/python3 -m backend serve
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

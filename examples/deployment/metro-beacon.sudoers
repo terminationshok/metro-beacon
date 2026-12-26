@@ -1,0 +1,1 @@
+metro-beacon ALL=(root) NOPASSWD: /usr/bin/systemctl restart metro-beacon.service

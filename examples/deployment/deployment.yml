@@ -1,0 +1,55 @@
+name: server deployment
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify Metro Beacon deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Wait for the server webhook result
+        env:
+          DEPLOYMENT_COMMIT: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          commit = os.environ['DEPLOYMENT_COMMIT']
+          endpoint = 'https://dashboard.example.com/hooks/metro-beacon?' + urllib.parse.urlencode({'commit': commit})
+          deadline = time.monotonic() + 300
+          last_state = None
+          while time.monotonic() < deadline:
+              try:
+                  with urllib.request.urlopen(endpoint, timeout=10) as response:
+                      result = json.load(response)
+                  if result.get('commit') != commit:
+                      raise ValueError('Status response refers to another commit')
+                  state = result.get('state')
+                  if state != last_state:
+                      print(f'{commit[:12]}: {state}', flush=True)
+                      last_state = state
+                  if state == 'success':
+                      print(f'server deployed {result["deployed"]}', flush=True)
+                      raise SystemExit(0)
+                  if state == 'failure':
+                      raise SystemExit(f'server failed to deploy {commit}')
+              except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+                  if isinstance(exc, urllib.error.HTTPError) and exc.code == 404:
+                      if last_state != 'waiting':
+                          print('Waiting for the GitHub push delivery', flush=True)
+                          last_state = 'waiting'
+                  else:
+                      print(f'Waiting for the deployment status: {type(exc).__name__}', flush=True)
+              time.sleep(5)
+          raise SystemExit(f'No confirmed deployment result for {commit} within five minutes')
+          PY

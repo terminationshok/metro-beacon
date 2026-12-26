@@ -1,0 +1,12 @@
+[Unit]
+Description=Metro Beacon deployment webhook
+After=network.target
+
+[Service]
+User=metro-beacon
+ExecStart=/usr/bin/python3 /usr/local/libexec/metro-beacon-webhook.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
