@@ -6,7 +6,7 @@ from http.client import HTTPSConnection
 import json
 import math
 import re
-from statistics import median
+from decimal import Decimal
 from urllib.parse import urlencode, quote, quote_plus
 
 NWS = "api.weather.gov"
@@ -278,25 +278,44 @@ def traffic_events(data, now):
         yield event
 
 
+def pm25_aqi(value):
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        raise ValueError("Invalid PM2.5 reading")
+    # EPA breakpoints (2024), with concentration truncated to tenths.
+    concentration = int(Decimal(str(value)) * 10)
+    for low, high, first, last, category in (
+        (0, 90, 0, 50, "Good"),
+        (91, 354, 51, 100, "Moderate"),
+        (355, 554, 101, 150, "Unhealthy for sensitive groups"),
+        (555, 1254, 151, 200, "Unhealthy"),
+        (1255, 2254, 201, 300, "Very unhealthy"),
+        (2255, 3254, 301, 500, "Hazardous"),
+    ):
+        if concentration <= high:
+            break
+    index = first + (last - first) * (concentration - low) / (high - low)
+    return math.floor(index + 0.5), category
+
+
 def air(now, token):
-    data = request_json("api.purpleair.com", "/v1/sensors",
-                        {"fields": "pm2.5", "location_type": 0, "max_age": 900,
-                         "nwlat": 37.812, "nwlng": -122.52, "selat": 37.708, "selng": -122.36},
-                        {"X-API-Key": token})
-    index = data["fields"].index("pm2.5")
-    samples = [row[index] for row in data["data"] if len(row) > index
-               and isinstance(row[index], (int, float)) and math.isfinite(row[index]) and row[index] >= 0]
-    if not samples:
-        raise ValueError("No current readings")
-    sent = int(data.get("data_time_stamp") or now // 1000) * 1000
-    if sent + 1800000 <= now:
-        raise ValueError("Stale readings")
-    detail = (f"Median of {len(samples)} outdoor sensors around San Francisco. "
-              f"Raw PM2.5 readings range from {min(samples):.1f} to {max(samples):.1f} µg/m³.")
+    data = request_json("api.purpleair.com", "/v1/sensors/62233",
+                        {"fields": "last_seen,pm2.5_10minute"}, {"X-API-Key": token})
+    sensor = data["sensor"]
+    if sensor["sensor_index"] != 62233:
+        raise ValueError("Unexpected sensor")
+    stats = sensor["stats"]
+    value = stats["pm2.5_10minute"]
+    aqi, category = pm25_aqi(value)
+    sent = int(stats.get("time_stamp", sensor["last_seen"])) * 1000
+    if not 0 < sent <= now or sent + 1800000 <= now:
+        raise ValueError("Stale or invalid readings")
     yield dict(
-        kind="air", theme="air", source="PurpleAir", local=True, key="air", area="San Francisco",
-        median=median(samples), samples=len(samples),
-        sent=sent, end=sent + 1800000, openEnded=True, title=f"PM2.5 · {median(samples):.1f} µg/m³",
-        summary=f"Median across {len(samples)} outdoor sensors.", detail=detail,
-        url="https://map.purpleair.com/",
+        kind="air", theme="air", source="PurpleAir", local=True, key="air",
+        area="19th & Noe, San Francisco", sensor=62233, aqi=aqi, pm25=value,
+        severity=category, sent=sent, end=sent + 1800000, openEnded=True,
+        title=f"PM2.5 AQI · {aqi}",
+        summary=f"19th & Noe · {category} · 10-minute average",
+        detail=f"19th & Noe (sensor 62233). 10-minute PM2.5 average: {value:.1f} µg/m³. "
+               f"US EPA AQI: {aqi} ({category}), using raw PurpleAir measurements.",
+        url="https://map.purpleair.com/air-quality-standards-us-epa-aqi?select=62233",
     )

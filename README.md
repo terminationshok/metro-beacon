@@ -19,7 +19,7 @@ Open [localhost:8000](http://127.0.0.1:8000/). To use another port, pass `--port
 | [National Weather Service](https://www.weather.gov/documentation/services-web-api) | Bay Area alerts and the San Francisco forecast | 1 minute for alerts, 10 minutes for the forecast |
 | [511 transit](https://511.org/open-data/transit) | Muni service changes starting within 48 hours | 150 seconds |
 | [511 traffic](https://511.org/open-data/traffic) | Up to 500 active traffic events | 150 seconds |
-| [PurpleAir](https://api.purpleair.com/) | Median raw PM2.5 concentration across nearby outdoor sensors, in µg/m³ | 15 minutes |
+| [PurpleAir](https://api.purpleair.com/) | 19th & Noe (sensor 62233), 10-minute US EPA PM2.5 AQI calculated from raw readings | 15 minutes |
 
 To enable Muni and traffic, get a [511 token](https://511.org/open-data/token) and run `python3 -m backend set-key 511`. For air quality, run `python3 -m backend set-key purpleair`. Enter each key at the hidden prompt, then restart the backend. PurpleAir requests consume API points.
 

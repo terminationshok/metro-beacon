@@ -166,7 +166,10 @@ class Plan:
         def material(index):
             event = self.events[index]
             fields = describe(event)
-            if event["kind"] == "air" and "median" in event:
+            if event["kind"] == "air" and "aqi" in event:
+                fields["title"] = event["aqi"] // 10
+                fields["impact"] = event["severity"]
+            elif event["kind"] == "air" and "median" in event:
                 # Small sensor fluctuations and sample counts do not change the decision.
                 fields["title"] = int(event["median"] // 5)
                 fields["impact"] = event["samples"] > 1

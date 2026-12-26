@@ -44,8 +44,9 @@ def fixture(host, path, params=None, headers=None):
                 "events": [{"status": "ACTIVE", "headline": "Ramp closed", "url": TOKEN,
                             "areas": [{"name": "San Francisco"}], "roads": [{"name": "US-101"}]},
                            {"status": "ARCHIVED", "headline": "Old closure"}]}
-    if path == "/v1/sensors":
-        return {"fields": ["sensor_index", "pm2.5"], "data": [[4, 10], [5, 8], [9, None], [7, -1]]}
+    if path == "/v1/sensors/62233":
+        return {"sensor": {"sensor_index": 62233, "last_seen": NOW - 60,
+                           "stats": {"pm2.5_10minute": 16.6, "time_stamp": NOW - 60}}}
     raise AssertionError(path)
 
 
@@ -109,7 +110,9 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(events["traffic"]["local"])
         self.assertEqual(events["muni"]["title"], "F Market shuttle")
         self.assertTrue(events["muni"]["planned"])
-        self.assertIn("9.0", events["air"]["title"])
+        self.assertEqual(events["air"]["aqi"], 65)
+        self.assertEqual(events["air"]["sensor"], 62233)
+        self.assertEqual(events["air"]["sent"], (NOW - 60) * 1000)
         self.assertEqual(self.call()[1], body)
         self.assertEqual(request.call_count, 6)
         for call in request.call_args_list:
@@ -120,6 +123,8 @@ class DashboardTests(unittest.TestCase):
                     self.assertEqual(rest[0]["agency"], "SF")
             elif host == "api.purpleair.com":
                 self.assertEqual(rest[1], {"X-API-Key": AIR})
+                self.assertEqual(path, "/v1/sensors/62233")
+                self.assertEqual(rest[0], {"fields": "last_seen,pm2.5_10minute"})
             else:
                 self.assertEqual(host, "api.weather.gov")
                 self.assertNotIn(TOKEN, str(call))
@@ -140,7 +145,7 @@ class DashboardTests(unittest.TestCase):
                 raise OSError("Sensitive query " + TOKEN)
             if path == "/transit/servicealerts":
                 return {"Entities": [{"Alert": {"HeaderText": {"Translations": [{"Text": TOKEN}]}}}]}
-            if path == "/v1/sensors":
+            if path == "/v1/sensors/62233":
                 raise sources.UpstreamError(429)
             return fixture(host, path, *args)
 
