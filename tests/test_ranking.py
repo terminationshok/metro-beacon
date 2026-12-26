@@ -253,15 +253,18 @@ class WorkerTests(unittest.TestCase):
 
         self.model.side_effect = model
 
-        def request(query="", method="GET"):
+        def request(query="", method="GET", full=False):
             env = {}
             setup_testing_defaults(env)
             env.update(PATH_INFO="/api/events", REQUEST_METHOD=method, QUERY_STRING=query)
             raw = b"".join(app(env, lambda *_: None))
-            return json.loads(raw)["board"] if raw else None
+            if raw:
+                data = json.loads(raw)
+                return data if full else data["board"]
 
         self.assertEqual(request()["mode"], "local")
         request("view=1", "HEAD")
+        self.assertEqual(request("view=1&ai=0")["mode"], "local")
         self.assertIsNone(app.view_ranker.pending)
         self.model.assert_not_called()
         first = request("view=1")
@@ -272,6 +275,15 @@ class WorkerTests(unittest.TestCase):
         release.set()
         app.view_ranker.pending.result(timeout=3)
         self.assertEqual(request("view=1")["groups"], [[2], [1], [0]])
+        self.assertEqual(request()["mode"], "ai")
+        ranked = request(full=True)
+        self.assertEqual(ranked["localBoard"]["mode"], "local")
+        self.assertEqual(ranked["localBoard"]["groups"], first["groups"])
+        with patch.object(app.view_ranker, "request") as check:
+            opted_out = request("view=1&ai=0", full=True)
+            self.assertEqual(opted_out["board"], ranked["localBoard"])
+            self.assertEqual(opted_out["localBoard"], opted_out["board"])
+            check.assert_not_called()
         self.assertEqual(request()["mode"], "ai")
         self.model.assert_called_once()
         self.fetch.assert_not_called()

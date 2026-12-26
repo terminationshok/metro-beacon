@@ -39,6 +39,8 @@ The local sorter removes expired notices, reserves space for urgent hazards and 
 
 Run `python3 -m backend set-key openai` to enable ranking. A visible dashboard requests a ranking check at most once a minute. Visitors see the local or last valid selection while the worker runs. Urgent hazards and pins keep priority. The worker selects groups by ID. Notice text, severity, and links come from the original feeds.
 
+The dashboard menu has a per-browser AI switch, enabled by default. Switching it off immediately uses the local board and stops that viewer's ranking checks. The status dot is green when the displayed board uses AI suggestions and gray when it uses local selection or has no live data.
+
 Ranking shares a five-minute cooldown and a limit of 100 attempts per Pacific calendar day across visitors and manual runs. The worker saves its budget and selections under `~/.cache/metro-beacon/`. Set `METRO_BEACON_AI=0` and restart the backend to use local selection exclusively.
 
 For custom preferences, install a shared profile under the backend user's account. The built-in SF preferences apply when the file is absent.
@@ -63,6 +65,7 @@ To inspect ranking manually, start the backend and run one of these commands as 
 - `GET /api/health` checks the backend process without contacting providers.
 - `GET /api/events` returns notices in `events` and provider status in `sources`. Each group in `board.groups` or `board.overflow` lists indices into the same response's `events` array, with the lead notice first. Available feeds continue to serve during a partial outage. HTTP 503 means every enabled feed failed.
 - `GET /api/events?view=1` also schedules a ranking check. The dashboard polls once a minute while visible, or every five seconds while `board.refreshing` is true.
+- `GET /api/events?ai=0` returns the local selection without scheduling a ranking check, even if `view=1` is present. Every response includes `localBoard` for the same snapshot so the dashboard can switch off AI immediately.
 
 Times are Unix milliseconds. For NWS alerts, `expires` marks bulletin freshness and `end` marks the expected end of the hazard. For open-ended events, `end` is a freshness cutoff.
 

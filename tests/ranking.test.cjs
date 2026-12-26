@@ -46,6 +46,25 @@ test('visible dashboard polls, hidden tabs stop and returning resumes immediatel
   assert.equal(calls, 3);
   assert.equal(scheduled.delay, 60000);
 });
+test('changing ranking preference during a request queues an immediate refresh', async () => {
+  let change, release, scheduled, calls = 0;
+  const doc = { hidden: false, addEventListener() {} };
+  const target = { addEventListener: (_, fn) => { change = fn; } };
+  const task = () => ++calls === 1 ? new Promise(resolve => { release = resolve; }) : 60000;
+  const schedule = (fn, delay) => { scheduled = { fn, delay }; return 1; };
+  const cancel = () => { scheduled = undefined; };
+  const initial = pollVisible(task, doc, schedule, cancel, target);
+  change();
+  assert.equal(calls, 1);
+  release(60000);
+  await initial;
+  assert.equal(scheduled.delay, 0);
+  await scheduled.fn();
+  assert.equal(calls, 2);
+  assert.equal(scheduled.delay, 60000);
+  await change();
+  assert.equal(calls, 3);
+});
 test('one flood front names each county once and keeps individual reports intact', () => {
   const lead = { kind: 'traffic', title: 'US-101 N · Flood', floodRoute: 'US-101',
     summary: 'CHP : Left lane affected in Millbrae', area: 'San Mateo', source: '511 Traffic' };

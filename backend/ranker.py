@@ -203,7 +203,7 @@ def retained(plan, settings):
     return plan.validate(choices)
 
 
-def attach_board(result, now):
+def attach_board(result, now, *, use_ai=True):
     """Read only. A missing/bad configuration or cache never blocks current alerts."""
     try:
         settings = policy()
@@ -211,15 +211,16 @@ def attach_board(result, now):
         settings = None
     plan = ranking.prepare(result, now, settings["pins"] if settings else ())
     ids, reused = None, False
-    if settings and plan.needs_ai and os.environ.get("METRO_BEACON_AI") != "0":
+    if use_ai and settings and plan.needs_ai and os.environ.get("METRO_BEACON_AI") != "0":
         ids = cached(plan, plan.fingerprint(settings), "board.json")
         if ids is None:
             ids = retained(plan, settings)
             reused = ids is not None
-    board = plan.board(ids)
+    local_board = plan.board()
+    board = plan.board(ids) if ids is not None else dict(local_board)
     if reused:
         board["retained"] = True
-    result.update(events=plan.events, board=board)
+    result.update(events=plan.events, board=board, localBoard=local_board)
 
 
 def reserve(now):

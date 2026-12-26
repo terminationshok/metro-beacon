@@ -53,24 +53,30 @@ function detailTiming(event, sources = {}) {
 }
 
 // A visible dashboard supplies its own heartbeat. No polling in the background.
-function pollVisible(task, doc = document, schedule = setTimeout, cancel = clearTimeout) {
-  let timer, pending = false;
+function pollVisible(task, doc = document, schedule = setTimeout, cancel = clearTimeout, changeTarget) {
+  let timer, pending = false, queued = false;
   async function refresh() {
     cancel(timer);
-    if (doc.hidden || pending) return;
+    if (doc.hidden) return;
+    if (pending) {
+      queued = true;
+      return;
+    }
     pending = true;
+    queued = false;
     let delay = 60000;
     try {
       delay = await task();
     } finally {
       pending = false;
-      if (!doc.hidden) timer = schedule(refresh, delay);
+      if (!doc.hidden) timer = schedule(refresh, queued ? 0 : delay);
     }
   }
   doc.addEventListener('visibilitychange', () => {
     if (doc.hidden) cancel(timer);
     else refresh();
   });
+  changeTarget?.addEventListener('change', refresh);
   return refresh();
 }
 
@@ -80,6 +86,29 @@ function loadDashboard(root, bindTile, unbindTile) {
   const grid = root.querySelector('.events-grid');
   const templates = new Map([...grid.children].map(tile => [[...tile.classList].find(name => name !== 'event'), tile]));
   const status = root.querySelector('.current');
+  const aiSwitch = root.querySelector('.ai-switch');
+  const aiStatus = root.querySelector('.ai-status');
+  let lastData;
+  const aiEnabled = () => aiSwitch?.checked ?? true;
+  if (aiSwitch) {
+    try { aiSwitch.checked = localStorage.getItem('metro-beacon-ai') !== '0'; } catch {}
+    aiSwitch.disabled = false;
+    aiSwitch.addEventListener('change', () => {
+      try { localStorage.setItem('metro-beacon-ai', aiEnabled() ? '1' : '0'); } catch {}
+      if (lastData) update(lastData);
+    });
+  }
+
+  function showAIStatus(active) {
+    if (!aiStatus) return;
+    const message = active ? 'AI suggestions active' : 'AI suggestions inactive';
+    aiStatus.classList.toggle('active', active);
+    if (aiStatus.title !== message) {
+      aiStatus.title = message;
+      aiStatus.firstElementChild.textContent = message;
+    }
+  }
+
   const date = options => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', ...options });
   const day = date({ dateStyle: 'full' });
   grid.replaceChildren();
@@ -151,7 +180,8 @@ function loadDashboard(root, bindTile, unbindTile) {
     return tile;
   }
 
-  function update({ events, sources, failed, board }) {
+  function update({ events, sources, failed, board, localBoard }) {
+    if (!aiEnabled() && board?.mode === 'ai') board = localBoard;
     const { groups, overflow } = BeaconRanking.board(events, board);
     const forecast = events.find(event => event.kind === 'forecast');
     const heading = ['San Francisco', forecast?.period, forecast?.temperature, forecast?.title];
@@ -187,23 +217,31 @@ function loadDashboard(root, bindTile, unbindTile) {
     tiles.forEach((tile, index) => {
       if (grid.children[index] !== tile) grid.insertBefore(tile, grid.children[index] || null);
     });
+    showAIStatus(board?.mode === 'ai');
   }
 
   async function refresh() {
+    const useAI = aiEnabled();
     try {
-      const response = await fetch('/api/events?view=1', { signal: AbortSignal.timeout(12000) });
+      const url = useAI ? '/api/events?view=1' : '/api/events?ai=0';
+      const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
       if (!response.ok && response.status !== 503) throw new Error('Unavailable');
       const data = await response.json();
+      if (useAI !== aiEnabled()) return 0;
       update(data);
+      lastData = data;
       return data.board?.refreshing ? 5000 : 60000;
     } catch {
+      if (useAI !== aiEnabled()) return 0;
+      lastData = undefined;
       status.textContent = 'San Francisco · Live data unavailable';
       for (const tile of grid.children) unbindTile(tile);
       grid.replaceChildren();
+      showAIStatus(false);
       return 60000;
     }
   }
-  return pollVisible(refresh);
+  return pollVisible(refresh, document, setTimeout, clearTimeout, aiSwitch);
 }
 
 if (typeof module !== 'undefined') module.exports = { frontCopy, frontTiming, detailTiming, pollVisible };

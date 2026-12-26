@@ -112,12 +112,13 @@ class Dashboard:
             status, body = "405 Method Not Allowed", b'{"error":"read only"}'
             headers.append(("Allow", "GET, HEAD"))
         elif path == "/api/events":
+            query = parse_qs(environ.get("QUERY_STRING", ""))
+            use_ai = "0" not in query.get("ai", [])
             result = self.snapshot()
-            ranker.attach_board(result, int(time.time() * 1000))
+            ranker.attach_board(result, int(time.time() * 1000), use_ai=use_ai)
             if not any(s["status"] == "ok" for s in result["sources"].values()):
                 status = "503 Service Unavailable"
-            elif (method == "GET"
-                  and parse_qs(environ.get("QUERY_STRING", "")).get("view") == ["1"]
+            elif (use_ai and method == "GET" and query.get("view") == ["1"]
                   and self.view_ranker.request()):
                 if result["board"]["mode"] == "local" or result["board"].get("retained"):
                     result["board"]["refreshing"] = True
