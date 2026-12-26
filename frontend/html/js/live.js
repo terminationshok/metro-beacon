@@ -185,6 +185,8 @@ function loadDashboard(root, bindTile, unbindTile) {
     const { groups, overflow } = BeaconRanking.board(events, board);
     const forecast = events.find(event => event.kind === 'forecast');
     const heading = ['San Francisco', forecast?.period, forecast?.temperature, forecast?.title];
+    const air = events.find(event => event.kind === 'air' && Number.isFinite(event.aqi));
+    if (air) heading.push(`AQI ${air.aqi}`);
     if (sources.Muni.status === 'disabled' && sources.PurpleAir.status === 'disabled') heading.push('NWS only');
     for (const name of failed) heading.push(name + ' unavailable');
     status.title = failed.map(name => {
