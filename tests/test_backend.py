@@ -81,6 +81,7 @@ class DashboardTests(unittest.TestCase):
     def new_app(self):
         app = Dashboard()
         self.addCleanup(app.workers.shutdown)
+        self.addCleanup(app.view_ranker.worker.shutdown)
         return app
 
     def call(self, path="/api/events", method="GET"):

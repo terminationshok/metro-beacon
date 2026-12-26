@@ -1,12 +1,16 @@
+import copy
 import fcntl
 import json
 import os
 from pathlib import Path
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import patch
+from wsgiref.util import setup_testing_defaults
 
 from backend import keys, ranker, ranking, sources
+from backend.app import Dashboard
 
 NOW = 1800000000000
 
@@ -230,6 +234,58 @@ class WorkerTests(unittest.TestCase):
     def board(self):
         ranker.attach_board(self.data, int(self.clock.return_value * 1000))
         return self.data["board"]
+
+    def test_view_starts_one_worker_and_background_publishes(self):
+        with patch("backend.app.load_key", return_value=None):
+            app = Dashboard()
+        self.addCleanup(app.workers.shutdown)
+        self.addCleanup(app.view_ranker.worker.shutdown)
+        # Bind the test snapshot directly, including when called in the worker thread.
+        app.snapshot = app.view_ranker.get_snapshot = lambda: copy.deepcopy(self.data)
+        started, release = Event(), Event()
+        self.addCleanup(release.set)
+
+        def model(*args):
+            started.set()
+            if not release.wait(3):
+                raise TimeoutError()
+            return response([2, 1])
+
+        self.model.side_effect = model
+
+        def request(query="", method="GET"):
+            env = {}
+            setup_testing_defaults(env)
+            env.update(PATH_INFO="/api/events", REQUEST_METHOD=method, QUERY_STRING=query)
+            raw = b"".join(app(env, lambda *_: None))
+            return json.loads(raw)["board"] if raw else None
+
+        self.assertEqual(request()["mode"], "local")
+        request("view=1", "HEAD")
+        self.assertIsNone(app.view_ranker.pending)
+        self.model.assert_not_called()
+        first = request("view=1")
+        self.assertTrue(started.wait(1))
+        self.assertEqual(first["mode"], "local")
+        self.assertTrue(first["refreshing"])
+        self.assertTrue(request("view=1")["refreshing"])
+        release.set()
+        app.view_ranker.pending.result(timeout=3)
+        self.assertEqual(request("view=1")["groups"], [[2], [1], [0]])
+        self.assertEqual(request()["mode"], "ai")
+        self.model.assert_called_once()
+        self.fetch.assert_not_called()
+        # Another eligible check after a feed change still obeys the shared cooldown.
+        self.data["events"].append(event("new", title="New shuttle"))
+        app.view_ranker.next_check = 0
+        self.assertTrue(request()["retained"])
+        request("view=1")
+        app.view_ranker.pending.result(timeout=3)
+        self.model.assert_called_once()
+        os.environ["METRO_BEACON_AI"] = "0"
+        app.view_ranker.next_check = 0
+        self.assertEqual(request("view=1")["mode"], "local")
+        self.model.assert_called_once()
 
     def test_publish_then_read_without_spending(self):
         self.assertEqual(self.board()["mode"], "local")

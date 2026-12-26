@@ -1,12 +1,15 @@
-"""One-shot ranking worker and read-only board cache for the WSGI process."""
+"""Ranking worker and board cache shared by the CLI and web process."""
 
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 from http.client import HTTPConnection, HTTPSConnection
 import json
+import logging
 import os
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
+from threading import Lock
 import time
 
 from . import keys, ranking
@@ -15,6 +18,7 @@ CACHE = Path.home() / ".cache" / "metro-beacon"
 COOLDOWN = 300
 DAILY_LIMIT = 100
 MAX_AGE = 1800
+VIEW_CHECK_INTERVAL = 60
 DEFAULT_INSTRUCTIONS = [
     "Choose the SF and Bay Area changes worth knowing before going out. Prioritize specific, "
     "time-sensitive local consequences, service replacements, crossings, coastal conditions, "
@@ -235,9 +239,11 @@ def selection_keys(plan, ids=None):
     return [plan.events[g[0]]["key"] for g in plan.board(ids)["groups"]]
 
 
-def run_once(port, shadow, dry_run):
+def run_once(port, shadow, dry_run, get_snapshot=None):
+    if get_snapshot is None:
+        get_snapshot = lambda: snapshot(port)
     settings = policy()
-    data = snapshot(port)
+    data = get_snapshot()
     now = time.time()
     plan = ranking.prepare(data, int(now * 1000), settings["pins"])
     report = {"local": selection_keys(plan), "candidates": len(plan.candidates),
@@ -273,7 +279,7 @@ def run_once(port, shadow, dry_run):
                   tokens={k: usage[k] for k in ("input_tokens", "output_tokens")
                           if type(usage.get(k)) is int})
     # Check for a provider refresh, a change of policy or a crossed time boundary.
-    current = snapshot(port)
+    current = get_snapshot()
     finished = time.time()
     fresh = ranking.prepare(current, int(finished * 1000), settings["pins"])
     if fresh.fingerprint(policy()) != fingerprint:
@@ -282,13 +288,50 @@ def run_once(port, shadow, dry_run):
     return dict(report, status="shadow" if shadow else "published", selected=selection_keys(fresh, ids))
 
 
-def run(port=8000, shadow=False, dry_run=False):
+def run(port=8000, shadow=False, dry_run=False, get_snapshot=None):
     if dry_run:
-        return run_once(port, shadow, True)
+        return run_once(port, shadow, True, get_snapshot)
     CACHE.mkdir(mode=0o700, exist_ok=True, parents=True)
     with (CACHE / "worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"status": "busy"}
-        return run_once(port, shadow, False)
+        return run_once(port, shadow, False, get_snapshot)
+
+
+class ViewRanker:
+    """Run at most one background check, and only when a dashboard is viewed."""
+
+    def __init__(self, get_snapshot):
+        self.get_snapshot = get_snapshot
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="beacon-rank")
+        self.lock = Lock()
+        self.pending = None
+        self.next_check = 0
+
+    def request(self):
+        if os.environ.get("METRO_BEACON_AI") == "0":
+            return False
+        with self.lock:
+            if self.pending is not None and not self.pending.done():
+                return True
+            now = time.monotonic()
+            if now < self.next_check:
+                return False
+            self.next_check = now + VIEW_CHECK_INTERVAL
+            self.pending = self.worker.submit(self.check)
+            return not self.pending.done()
+
+    def check(self):
+        logger = logging.getLogger(__name__)
+        try:
+            report = run(get_snapshot=self.get_snapshot)
+            if report["status"] == "published":
+                logger.info("AI ranking published: %s", report.get("tokens", {}))
+            elif report["status"] == "missing-key":
+                logger.warning("AI ranking unavailable: missing key")
+        except Exception as exc:
+            # Match the CLI's redaction boundary: never log the exception body.
+            logger.warning("AI ranking failed: %s%s", type(exc).__name__,
+                           " HTTP " + str(exc.args[0]) if isinstance(exc, StatusError) else "")

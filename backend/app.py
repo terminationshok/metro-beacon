@@ -1,4 +1,4 @@
-"""Read-only WSGI application and demand-driven feed cache."""
+"""WSGI application with demand-driven feed and ranking caches."""
 
 from concurrent.futures import ThreadPoolExecutor, wait
 import json
@@ -6,7 +6,7 @@ import mimetypes
 from pathlib import Path
 from threading import Lock
 import time
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote
 
 from . import ranker, sources
 from .keys import load_key
@@ -77,6 +77,7 @@ class Dashboard:
             "PurpleAir": Feed(sources.air, 900, air_key) if air_key else None,
         }
         self.workers = ThreadPoolExecutor(max_workers=len(self.feeds))
+        self.view_ranker = ranker.ViewRanker(self.snapshot)
 
     def snapshot(self):
         tasks = {name: feed.schedule(self.workers) for name, feed in self.feeds.items() if feed}
@@ -109,6 +110,11 @@ class Dashboard:
             ranker.attach_board(result, int(time.time() * 1000))
             if not any(s["status"] == "ok" for s in result["sources"].values()):
                 status = "503 Service Unavailable"
+            elif (method == "GET"
+                  and parse_qs(environ.get("QUERY_STRING", "")).get("view") == ["1"]
+                  and self.view_ranker.request()):
+                if result["board"]["mode"] == "local" or result["board"].get("retained"):
+                    result["board"]["refreshing"] = True
             body = json.dumps(result, allow_nan=False).encode()
         elif path == "/api/health":
             body = b'{"status":"ok"}'

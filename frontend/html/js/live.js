@@ -17,6 +17,28 @@ function frontCopy(event, group = [event]) {
   return [title, summary];
 }
 
+// A visible dashboard supplies its own heartbeat. No polling in the background.
+function pollVisible(task, doc = document, schedule = setTimeout, cancel = clearTimeout) {
+  let timer, pending = false;
+  async function refresh() {
+    cancel(timer);
+    if (doc.hidden || pending) return;
+    pending = true;
+    let delay = 60000;
+    try {
+      delay = await task();
+    } finally {
+      pending = false;
+      if (!doc.hidden) timer = schedule(refresh, delay);
+    }
+  }
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.hidden) cancel(timer);
+    else refresh();
+  });
+  return refresh();
+}
+
 // Render agency content as plain text. Selection and grouping come from the server.
 function loadDashboard(root, bindTile, unbindTile) {
   root.classList.add('live');
@@ -143,18 +165,19 @@ function loadDashboard(root, bindTile, unbindTile) {
 
   async function refresh() {
     try {
-      const response = await fetch('/api/events', { signal: AbortSignal.timeout(12000) });
+      const response = await fetch('/api/events?view=1', { signal: AbortSignal.timeout(12000) });
       if (!response.ok && response.status !== 503) throw new Error('Unavailable');
-      update(await response.json());
+      const data = await response.json();
+      update(data);
+      return data.board?.refreshing ? 5000 : 60000;
     } catch {
       status.textContent = 'San Francisco · Live data unavailable';
       for (const tile of grid.children) unbindTile(tile);
       grid.replaceChildren();
-    } finally {
-      setTimeout(refresh, 60000);
+      return 60000;
     }
   }
-  return refresh();
+  return pollVisible(refresh);
 }
 
-if (typeof module !== 'undefined') module.exports = { frontCopy };
+if (typeof module !== 'undefined') module.exports = { frontCopy, pollVisible };

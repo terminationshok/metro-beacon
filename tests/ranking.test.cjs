@@ -23,7 +23,29 @@ test('older servers keep the four-tile browser fallback', () => {
   assert.deepEqual(board(events).overflow, []);
 });
 
-const { frontCopy } = require('../frontend/html/js/live.js');
+const { frontCopy, pollVisible } = require('../frontend/html/js/live.js');
+test('visible dashboard polls, hidden tabs stop and returning resumes immediately', async () => {
+  let listener, scheduled, calls = 0;
+  const doc = { hidden: false, addEventListener: (_, fn) => { listener = fn; } };
+  const task = async () => ++calls === 1 ? 5000 : 60000;
+  const schedule = (fn, delay) => { scheduled = { fn, delay }; return 1; };
+  const cancel = () => { scheduled = undefined; };
+  await pollVisible(task, doc, schedule, cancel);
+  assert.equal(calls, 1);
+  assert.equal(scheduled.delay, 5000);
+  await scheduled.fn();
+  assert.equal(calls, 2);
+  assert.equal(scheduled.delay, 60000);
+  doc.hidden = true;
+  listener();
+  assert.equal(scheduled, undefined);
+  assert.equal(calls, 2);
+  doc.hidden = false;
+  listener();
+  await Promise.resolve();
+  assert.equal(calls, 3);
+  assert.equal(scheduled.delay, 60000);
+});
 test('one flood front names each county once and keeps individual reports intact', () => {
   const lead = { kind: 'traffic', title: 'US-101 N · Flood', floodRoute: 'US-101',
     summary: 'CHP : Left lane affected in Millbrae', area: 'San Mateo', source: '511 Traffic' };
