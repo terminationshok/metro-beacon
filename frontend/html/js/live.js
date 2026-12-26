@@ -4,7 +4,7 @@ function frontCopy(event, group = [event]) {
     const counties = group.flatMap(report => report.area.split(','))
       .map(area => area.trim().replace(/ County$/i, '')).filter(Boolean);
     const areas = [...new Set(counties)].sort().map(name => name + ' County');
-    return [event.floodRoute + ' Flooding', areas.join(' · '), event.source];
+    return [event.floodRoute + ' Flooding', areas.join(' · ')];
   }
   if (event.kind === 'muni' && !summary) {
     const shuttle = title.match(/^Bus shuttles providing (.+?) service all day(?: today)?\.?$/i);
@@ -15,6 +15,41 @@ function frontCopy(event, group = [event]) {
   }
   if (event.kind === 'traffic') return [title, summary.replace(/^(?:CHP|Caltrans)\s*:\s*/i, '')];
   return [title, summary];
+}
+
+const eventStamp = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+});
+const validTime = time => Number.isFinite(time) && time > 0;
+const withTime = (label, time) => validTime(time) ? label + ' ' + eventStamp.format(time) : '';
+
+function reportTiming(event, sources = {}) {
+  if (!event.syntheticSent && validTime(event.sent)) {
+    const label = event.kind === 'air' ? 'Measured' : event.kind === 'alert' ? 'Issued' : 'Reported';
+    return withTime(label, event.sent);
+  }
+  const feed = { alert: 'NWS alerts', muni: 'Muni', traffic: 'Traffic', air: 'PurpleAir' }[event.kind];
+  return withTime('Checked', sources[feed]?.checked);
+}
+
+function frontTiming(group, sources = {}) {
+  const event = group[0];
+  if (event.floodRoute && group.length > 1) {
+    const reports = group.filter(e => !e.syntheticSent && validTime(e.sent));
+    if (reports.length) return withTime('Latest report', Math.max(...reports.map(e => e.sent)));
+  }
+  return (event.planned && withTime('Starts', event.start))
+    || (!event.openEnded && withTime('Until', event.end))
+    || withTime('Since', event.start)
+    || reportTiming(event, sources) || 'Time unavailable';
+}
+
+function detailTiming(event, sources = {}) {
+  return [
+    withTime(event.planned ? 'Starts' : 'Since', event.start),
+    !event.openEnded && withTime('Until', event.end),
+    reportTiming(event, sources)
+  ].filter(Boolean).join(' · ') || 'Time unavailable';
 }
 
 // A visible dashboard supplies its own heartbeat. No polling in the background.
@@ -46,39 +81,29 @@ function loadDashboard(root, bindTile, unbindTile) {
   const templates = new Map([...grid.children].map(tile => [[...tile.classList].find(name => name !== 'event'), tile]));
   const status = root.querySelector('.current');
   const date = options => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', ...options });
-  const stamp = date({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const day = date({ dateStyle: 'full' });
   grid.replaceChildren();
   status.setAttribute('role', 'status');
   status.textContent = 'San Francisco · Checking sources…';
 
-  function timing(event) {
-    if (event.kind === 'alert' || event.kind === 'muni') {
-      return [
-        event.start ? 'Starts ' + stamp.format(event.start) : '',
-        event.openEnded ? '' : 'Until ' + stamp.format(event.end),
-        event.kind === 'alert' ? 'Issued ' + stamp.format(event.sent) : ''
-      ].filter(Boolean).join(' · ') || event.source;
-    }
-    return event.syntheticSent ? event.source : event.source + ' · ' + stamp.format(event.sent);
-  }
+  const category = event => event.kind === 'traffic' ? 'Traffic'
+    : templates.get(event.theme).querySelector('.event-type').textContent.trim();
 
-  function render(group, overflow, previous) {
+  function render(group, overflow, previous, feedStates) {
     const event = group[0];
     const tile = templates.get(event.theme).cloneNode(true);
     const find = selector => tile.querySelector(selector);
-    const label = event.kind === 'traffic' ? 'Traffic' : find('.event-type').textContent.trim();
+    const label = category(event);
     find('.event-type').lastChild.textContent = ' ' + label;
     if (event.kind === 'traffic') {
       tile.classList.replace('transit', 'road');
       find('.event-type svg')?.remove();
       find('.photo-credit')?.remove();
     }
-    const [title, summary, footer] = frontCopy(event, group);
+    const [title, summary] = frontCopy(event, group);
     find('.front h2').textContent = title;
     find('.event-copy p').textContent = summary;
-    find('.event-bottom > span').textContent = footer || (event.planned ? 'Starts ' + stamp.format(event.start)
-      : event.openEnded ? event.area || event.source : 'Until ' + stamp.format(event.end));
+    find('.event-bottom > span').textContent = frontTiming(group, feedStates);
     const button = find('.detail-action');
     const count = group.length + overflow.flat().length;
     const action = count === 1 ? 'Details' : count + (overflow.length ? ' notices' : event.floodRoute ? ' reports' : ' alerts');
@@ -99,10 +124,10 @@ function loadDashboard(root, bindTile, unbindTile) {
       const member = pages[index];
       tile.dataset.member = member.key;
       find('.back h2').textContent = member.title;
-      find('.back-time').textContent = member.floodRoute && member.area
-        ? member.area + ' · ' + timing(member) : timing(member);
-      find('.back-head span').textContent = index < group.length ? label : member.source;
-      detail.textContent = member.detail;
+      find('.back-time').textContent = detailTiming(member, feedStates);
+      find('.back-head span').textContent = category(member);
+      detail.textContent = member.floodRoute && member.area
+        ? member.area + ' · ' + member.detail : member.detail;
       detail.scrollTop = 0;
       link.textContent = member.source + ' ↗';
       link.href = member.url;
@@ -146,9 +171,10 @@ function loadDashboard(root, bindTile, unbindTile) {
     const tiles = groups.map((group, i) => {
       const extra = i === groups.length - 1 ? overflow : [];
       const previous = old.get(group[0].key);
-      const version = JSON.stringify([group, extra]);
+      const version = JSON.stringify([group, extra, frontTiming(group, sources),
+        group.concat(extra.flat()).map(event => detailTiming(event, sources))]);
       if (previous?.version === version) return previous;
-      const tile = render(group, extra, previous);
+      const tile = render(group, extra, previous, sources);
       tile.version = version;
       return tile;
     });
@@ -180,4 +206,4 @@ function loadDashboard(root, bindTile, unbindTile) {
   return pollVisible(refresh);
 }
 
-if (typeof module !== 'undefined') module.exports = { frontCopy, pollVisible };
+if (typeof module !== 'undefined') module.exports = { frontCopy, frontTiming, detailTiming, pollVisible };

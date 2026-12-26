@@ -23,7 +23,7 @@ test('older servers keep the four-tile browser fallback', () => {
   assert.deepEqual(board(events).overflow, []);
 });
 
-const { frontCopy, pollVisible } = require('../frontend/html/js/live.js');
+const { frontCopy, frontTiming, detailTiming, pollVisible } = require('../frontend/html/js/live.js');
 test('visible dashboard polls, hidden tabs stop and returning resumes immediately', async () => {
   let listener, scheduled, calls = 0;
   const doc = { hidden: false, addEventListener: (_, fn) => { listener = fn; } };
@@ -51,7 +51,7 @@ test('one flood front names each county once and keeps individual reports intact
     summary: 'CHP : Left lane affected in Millbrae', area: 'San Mateo', source: '511 Traffic' };
   const group = [lead, { ...lead, area: 'Marin' }, { ...lead, area: 'San Mateo County' }];
   assert.deepEqual(frontCopy(lead, group),
-    ['US-101 Flooding', 'Marin County · San Mateo County', '511 Traffic']);
+    ['US-101 Flooding', 'Marin County · San Mateo County']);
   assert.deepEqual(frontCopy(lead), ['US-101 N · Flood', 'Left lane affected in Millbrae']);
 });
 test('shorten exact Muni shuttle announcements while preserving the original detail and dates', () => {
@@ -66,4 +66,25 @@ test('format weather and traffic excerpts without modifying original bulletins',
     ['Flood', 'Significant flooding']);
   assert.deepEqual(frontCopy({ kind: 'traffic', title: 'I-80 · Fog', summary: 'CHP : Fog on I-80' }),
     ['I-80 · Fog', 'Fog on I-80']);
+});
+
+test('every card footer uses timing, including open-ended and synthetic events', () => {
+  const sent = Date.UTC(2026, 11, 26, 0);
+  const end = sent + 3 * 3600000;
+  const planned = { kind: 'alert', start: sent, end, planned: true, sent: sent - 3600000 };
+  assert.equal(frontTiming([planned]), 'Starts Dec 25, 4:00 PM');
+  assert.equal(frontTiming([{ ...planned, planned: false }]), 'Until Dec 25, 7:00 PM');
+  const traffic = { kind: 'traffic', openEnded: true, sent, end, source: '511 Traffic' };
+  assert.equal(frontTiming([traffic]), 'Reported Dec 25, 4:00 PM');
+  assert.equal(detailTiming(traffic), 'Reported Dec 25, 4:00 PM');
+  assert.equal(frontTiming([{ ...traffic, syntheticSent: true }], { Traffic: { checked: end } }),
+    'Checked Dec 25, 7:00 PM');
+  const muni = { kind: 'muni', openEnded: true, start: sent, end, syntheticSent: true, sent };
+  assert.equal(frontTiming([muni]), 'Since Dec 25, 4:00 PM');
+  assert.equal(frontTiming([{ ...muni, start: 0 }]), 'Time unavailable');
+  assert.equal(frontTiming([{ kind: 'air', openEnded: true, sent, end }]), 'Measured Dec 25, 4:00 PM');
+  assert.equal(detailTiming(planned), 'Starts Dec 25, 4:00 PM · Until Dec 25, 7:00 PM · Issued Dec 25, 3:00 PM');
+  const flood = { ...traffic, floodRoute: 'US-101' };
+  assert.equal(frontTiming([flood, { ...flood, sent: end }, { ...flood, sent: end + 1, syntheticSent: true }]),
+    'Latest report Dec 25, 7:00 PM');
 });
