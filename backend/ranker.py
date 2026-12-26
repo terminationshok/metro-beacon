@@ -132,15 +132,71 @@ def read(name):
     return data
 
 
-def cached(plan, fingerprint, name):
+def recent(plan, name):
     try:
         entry = read(name)
         age = plan.now / 1000 - entry["created"]
-        if 0 <= age < MAX_AGE and entry["fingerprint"] == fingerprint:
-            return plan.validate(entry["ids"])
+        if 0 <= age < MAX_AGE:
+            return entry
     except (OSError, KeyError, ValueError, TypeError):
         pass
     return None
+
+
+def cached(plan, fingerprint, name):
+    entry = recent(plan, name)
+    if entry and entry.get("fingerprint") == fingerprint:
+        try:
+            return plan.validate(entry["ids"])
+        except (KeyError, ValueError):
+            pass
+    return None
+
+
+def order(plan, settings, ids, created):
+    return {
+        "fingerprint": plan.fingerprint(settings), "ids": ids, "created": created,
+        "policy": ranking.digest([ranking.POLICY_VERSION, settings]),
+        # Numeric model IDs belong to one snapshot. Save the selected groups'
+        # stable source keys too, including related reports, for later refreshes.
+        "selected_keys": [[plan.events[i]["key"] for i in group]
+                          for group in (plan.candidates[n - len(plan.fixed)]
+                                        for n in plan.validate(ids))],
+    }
+
+
+def retained(plan, settings):
+    """Reuse surviving AI choices until a fresh order is available."""
+    entry = recent(plan, "board.json")
+    if not entry or entry.get("policy") != ranking.digest([ranking.POLICY_VERSION, settings]):
+        return None
+    saved = entry.get("selected_keys")
+    if (not isinstance(saved, list) or len(saved) > ranking.LIMIT
+            or not all(isinstance(group, list) and group
+                       and all(isinstance(key, str) for key in group) for group in saved)):
+        return None
+    choices = []
+    current = [(n, {plan.events[i]["key"] for i in group})
+               for n, group in enumerate(plan.candidates, len(plan.fixed))]
+    for keys in saved:
+        if len(choices) >= plan.slots:
+            break
+        match = next((n for n, keys_now in current if n not in choices
+                      and keys_now.intersection(keys)), None)
+        if match is not None:
+            choices.append(match)
+    if not choices:
+        return None
+    # Fill vacated slots with the local suggestions, respecting the number of
+    # discretionary tiles in the previous selection.
+    local = plan.board()["groups"][len(plan.fixed):]
+    for group in local:
+        if len(choices) >= min(plan.slots, len(saved)):
+            break
+        n = len(plan.fixed) + plan.candidates.index(group)
+        if n not in choices:
+            choices.append(n)
+    return plan.validate(choices)
 
 
 def attach_board(result, now):
@@ -150,10 +206,16 @@ def attach_board(result, now):
     except (ValueError, OSError):
         settings = None
     plan = ranking.prepare(result, now, settings["pins"] if settings else ())
-    ids = None
+    ids, reused = None, False
     if settings and plan.needs_ai and os.environ.get("METRO_BEACON_AI") != "0":
         ids = cached(plan, plan.fingerprint(settings), "board.json")
-    result.update(events=plan.events, board=plan.board(ids))
+        if ids is None:
+            ids = retained(plan, settings)
+            reused = ids is not None
+    board = plan.board(ids)
+    if reused:
+        board["retained"] = True
+    result.update(events=plan.events, board=board)
 
 
 def reserve(now):
@@ -189,7 +251,7 @@ def run_once(port, shadow, dry_run):
     for source in ("board.json", "shadow.json"):
         ids = cached(plan, fingerprint, source)
         if ids is not None:
-            save(name, {"fingerprint": fingerprint, "ids": ids, "created": now})
+            save(name, order(plan, settings, ids, now))
             status = "published" if not shadow and source != name else "cached"
             return dict(report, status=status, selected=selection_keys(plan, ids))
     key = keys.load_key("openai")
@@ -216,7 +278,7 @@ def run_once(port, shadow, dry_run):
     fresh = ranking.prepare(current, int(finished * 1000), settings["pins"])
     if fresh.fingerprint(policy()) != fingerprint:
         return dict(report, status="superseded")
-    save(name, {"fingerprint": fingerprint, "ids": ids, "created": finished})
+    save(name, order(plan, settings, ids, finished))
     return dict(report, status="shadow" if shadow else "published", selected=selection_keys(fresh, ids))
 
 

@@ -95,9 +95,14 @@ The worker takes an exclusive lock and persists an attempt before each API call.
 Shadow and publish share a five-minute cooldown and 100 attempts per Pacific
 calendar day. The OpenAI socket timeout is eight seconds. Under
 `~/.cache/metro-beacon/` the worker atomically saves the budget and orders.
-Unchanged orders renew without another API call. Orders older than 30 minutes
-or mismatched against current events, feed availability, pins or settings are
-ignored. Stop scheduling the worker to stop spending. Set `METRO_BEACON_AI=0`
+Unchanged orders renew without another API call. When feeds change, the web
+process keeps surviving AI choices by their source event keys while the worker
+refreshes the order. New urgent events and pins take precedence, expired or
+cleared events disappear, and local suggestions can fill vacated slots.
+Retained orders are marked with `board.retained: true` and are never renewed
+until the worker validates or replaces the decision. Orders older than 30
+minutes or made under different ranking settings are ignored.
+Stop scheduling the worker to stop spending. Set `METRO_BEACON_AI=0`
 in the web process and worker environments to force immediate local selection
 after restart.
 

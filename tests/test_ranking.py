@@ -245,9 +245,42 @@ class WorkerTests(unittest.TestCase):
         self.model.assert_called_once()
         self.assertNotIn("test-secret", str(report) + str(self.data) + str(ranker.read("board.json")))
         self.data["events"].append(event("new", kind="alert", urgent=True))
-        self.assertEqual(self.board()["mode"], "local")
+        self.assertEqual(self.board()["mode"], "ai")
+        self.assertTrue(self.board()["retained"])
+        self.assertEqual(self.board()["groups"], [[3], [0], [1], [2]])
         self.assertIn([3], self.board()["groups"])
         self.assertEqual(ranker.run()["status"], "cooldown")
+
+    def test_retain_live_selection_without_renewing_or_spending(self):
+        ranker.run()
+        saved = ranker.read("board.json")
+        self.data["events"].insert(0, event("0", title="New shuttle", start=NOW))
+        self.assertEqual(self.board()["groups"], [[3], [2], [1]])
+        self.assertTrue(self.board()["retained"])
+        # If an earlier choice expires, fill its slot using current local picks.
+        self.data["events"][1]["end"] = NOW
+        self.assertEqual(self.board()["groups"], [[3], [2], [0]])
+        self.assertEqual(ranker.run()["status"], "cooldown")
+        self.assertEqual(ranker.read("board.json"), saved)
+        self.model.assert_called_once()
+        self.clock.return_value += ranker.MAX_AGE
+        self.assertEqual(self.board()["mode"], "local")
+
+    def test_retained_group_survives_lead_expiry_but_not_policy_change(self):
+        self.data = snapshot(
+            event("a", kind="traffic", floodRoute="US-101"),
+            event("b", kind="traffic", floodRoute="US-101"),
+            event("c"), event("d"))
+        self.fetch.return_value = self.data
+        # Local score ties are broken by the stable source key.
+        self.model.return_value = response([0, 2])
+        ranker.run()
+        self.data["events"][0]["end"] = NOW
+        self.assertEqual(self.board()["groups"], [[1], [3]])
+        self.assertTrue(self.board()["retained"])
+        with patch.object(ranker, "policy", return_value={"model": "changed",
+                          "instructions": "Changed", "pins": []}):
+            self.assertEqual(self.board()["mode"], "local")
 
     def test_shadow_and_disable(self):
         self.assertEqual(ranker.run(shadow=True)["status"], "shadow")
