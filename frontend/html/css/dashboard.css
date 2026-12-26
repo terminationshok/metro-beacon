@@ -239,13 +239,21 @@
 #bay-events .event .card-location {
   margin: 4px 0 0;
   font-size: 12px;
+  font-weight: 550;
   color: #c4d5e2;
+  flex-shrink: 0;
 }
+#bay-events .front .card-location { margin-top: 12px; }
+#bay-events .front .card-location + .event-bottom { margin-top: 4px; }
 #bay-events.live .front .card-location {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   display: block;
+}
+@media (max-width: 570px), (max-height: 669px) {
+  #bay-events .front .card-location { margin-top: 8px; }
+  #bay-events .front .card-location + .event-bottom { margin-top: 3px; }
 }
 
 #bay-events.live .surf .event-copy p:first-of-type { -webkit-line-clamp: 4; }
