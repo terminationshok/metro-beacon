@@ -56,8 +56,10 @@ To enable personalized AI ranking on a deployment, install the private profile a
 `~/.config/metro-beacon/neko-private-v2.json` with mode 0600. Its scope must be
 `private_single_user`. Only its `ranking_instructions` are appended to the AI prompt.
 The resulting AI selections appear on that deployment's dashboard. The AI can
-choose a lead report within a freeway or transit card; the local board keeps its
-general impact ordering. Keep the profile outside the repository.
+select and order individual reports within a freeway or transit card, including
+omitting reports it considers irrelevant. The local board filters routine and
+distant traffic reports and uses its general impact ordering. Keep the profile
+outside the repository.
 
 To inspect ranking manually, start the backend and run one of these commands as the same OS user. Add `--port` if the backend uses a different port.
 

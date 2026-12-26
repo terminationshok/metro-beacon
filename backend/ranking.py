@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 PACIFIC = ZoneInfo("America/Los_Angeles")
 LIMIT = 4
 MAX_CANDIDATES = 64
-POLICY_VERSION = 4
+POLICY_VERSION = 5
 
 MAJOR = re.compile(
     r"\b(shuttles?|replac\w*|substitut\w*|suspend\w*|no service|bus bridge|"
@@ -36,6 +36,31 @@ ROUTINE = re.compile(
     r"routine maintenance|reminder|promotion)\b", re.I)
 CLEARED = re.compile(r"\b(?:incident cleared|all clear|service (?:has )?resumed|resolved)\b", re.I)
 RESIDUAL = re.compile(r"\b(?:residual|remaining|lingering) delays?\b|\bdelays? (?:remain|continue|persist)", re.I)
+NEAR_SF = re.compile(r"\b(?:San Francisco|San Mateo|Marin)\b", re.I)
+INNER_EAST_BAY = re.compile(r"\b(?:Oakland|Berkeley|Emeryville|Richmond)\b", re.I)
+RAMP = re.compile(r"\b(?:on|off)[ -]?ramp\b|\bramp to\b|\b(?:entering|exiting) at\b", re.I)
+SHOULDER = re.compile(r"\b(?:shoulder|center divider)\b", re.I)
+THROUGH_LANE = re.compile(r"\blanes? (?:are )?(?:affected|blocked|closed)\b", re.I)
+
+
+def freeway_relevant(event, text):
+    """Filter routine and distant traffic reports for the SF dashboard."""
+    ramp = bool(RAMP.search(text))
+    full = bool(FULL_CLOSURE.search(text) or "CLOSED" in event.get("roadStates", []))
+    severity = event.get("severity", "").lower()
+    if SHOULDER.search(text) and not full and not THROUGH_LANE.search(text):
+        return False
+    if event.get("trafficType") == "CONSTRUCTION" and not re.search(r"\bemergency\b", text, re.I):
+        if ramp or not full:
+            return False
+    nearby = event["local"] or NEAR_SF.search(event.get("area", ""))
+    crossing = CROSSING.search(text)
+    if nearby or crossing:
+        return True
+    if INNER_EAST_BAY.search(text) and severity in ("major", "severe", "extreme"):
+        return True
+    # A distant incident needs a major regional consequence to belong on this board.
+    return full and not ramp and severity in ("severe", "extreme")
 
 
 def digest(data):
@@ -55,6 +80,8 @@ def impact(event):
         if event.get("resolved") or CLEARED.search(text):
             if not RESIDUAL.search(text) or re.search(r"\bno (?:residual )?delays?\b", text, re.I):
                 return -1
+            if group_key(event) == ("freeway",) and not freeway_relevant(event, text):
+                return 0
             return 65
         if event["kind"] in ("muni", "bart"):
             if SERVICE_CHANGE.search(text):
@@ -62,6 +89,8 @@ def impact(event):
             if STOP_CHANGE.search(text) or INFO_LINK.search(text):
                 return 0
         else:
+            if group_key(event) == ("freeway",) and not freeway_relevant(event, text):
+                return 0
             crossing = CROSSING.search(text)
             if FULL_CLOSURE.search(text) or "CLOSED" in event.get("roadStates", []):
                 return 90 if event["local"] or crossing else 55
@@ -152,27 +181,33 @@ class Plan:
 
     def choice_for_key(self, group_id, key):
         group = self.candidates[group_id - len(self.fixed)]
+        if self.events[group[0]]["key"] == key:
+            return group_id
         for choice, (number, offset) in self.report_choices.items():
             if number == group_id and self.events[group[offset]]["key"] == key:
                 return choice
-        return group_id
+        return None
 
     def validate(self, ids):
         low = len(self.fixed)
-        if (not isinstance(ids, list) or len(ids) > self.slots
+        if (not isinstance(ids, list) or len(ids) > self.slots + len(self.report_choices)
                 or any(type(i) is not int or not low <= self.choice_group(i) < low + len(self.candidates) for i in ids)
-                or len({self.choice_group(i) for i in ids}) != len(ids)):
+                or len(set(ids)) != len(ids)
+                or len({self.choice_group(i) for i in ids}) > self.slots):
             raise ValueError("Invalid selection")
         return ids
 
     def selected_groups(self, ids):
         choices = self.report_choices
-        groups = []
+        groups = {}
         for choice in self.validate(ids):
             number, offset = choices.get(choice, (choice, 0))
             group = self.candidates[number - len(self.fixed)]
-            groups.append([group[offset], *group[:offset], *group[offset + 1:]])
-        return groups
+            if group_key(self.events[group[0]]) in (("freeway",), ("transit",)):
+                groups.setdefault(number, []).append(group[offset])
+            else:
+                groups[number] = group
+        return list(groups.values())
 
     def board(self, ids=None):
         """Return groups of indices into this response's events, lead first."""
@@ -221,6 +256,9 @@ class Plan:
         def group_data(number, group):
             lead, *others = group
             data = {"id": number, **describe(self.events[lead])}
+            kind = group_key(self.events[lead])[0]
+            if kind in ("freeway", "transit"):
+                data["group_type"] = kind
             if others:
                 reports = []
                 selectable = (number, 1) in report_ids

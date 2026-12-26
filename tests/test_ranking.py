@@ -54,7 +54,9 @@ class BoardTests(unittest.TestCase):
         candidate, = plan.model_input()["candidates"]
         self.assertEqual([r["impact"] for r in [candidate, *candidate["also_covers"]]],
                          [records[i]["headline"] for i in group])
-        self.assertEqual(plan.board([candidate["id"]])["groups"], [group])
+        ids = [candidate["id"], *(report["id"] for report in candidate["also_covers"])]
+        self.assertEqual(plan.board(ids)["groups"], [group])
+        self.assertEqual(plan.board([ids[3], ids[0]])["groups"], [[3, 0]])
         self.assertEqual(ranking.prepare(data, NOW, pins=["traffic:c"]).fixed, [group])
         data["events"][4]["end"] = NOW
         self.assertEqual(ranking.prepare(data, NOW).candidates, [[0, 1, 2, 3]])
@@ -66,7 +68,27 @@ class BoardTests(unittest.TestCase):
         plan = ranking.prepare(data, NOW)
         group, = plan.board()["groups"]
         self.assertCountEqual(group, range(5))
-        self.assertEqual(plan.board([0])["groups"], [group])
+        self.assertEqual(plan.board(list(range(5)))["groups"], [group])
+
+    def test_freeway_card_filters_routine_and_distant_reports(self):
+        def traffic(key, area, title, **fields):
+            return event(key, kind="traffic", area=area, title=title, local=area == "San Francisco",
+                         highways=["I-80"], severity=fields.pop("severity", "Moderate"), **fields)
+
+        reports = [
+            traffic("local", "San Francisco", "Flooding, left lane blocked"),
+            traffic("bridge", "Alameda", "High winds on Bay Bridge", severity="Major"),
+            traffic("peninsula", "San Mateo", "Collision, right lane affected"),
+            traffic("far", "Solano", "Traffic Hazard, lane affected"),
+            traffic("ramp", "San Francisco", "Long-term construction, off ramp closed",
+                    trafficType="CONSTRUCTION"),
+            traffic("shoulder", "San Mateo", "Traffic collision, right shoulder affected"),
+            traffic("divider", "San Francisco", "Traffic collision, center divider blocked"),
+            traffic("east-bay", "Alameda", "Flooding at a Berkeley exit", severity="Major"),
+        ]
+        plan = ranking.prepare(snapshot(*reports), NOW)
+        self.assertCountEqual(plan.board()["groups"][0], [0, 1, 2, 7])
+        self.assertEqual(len(plan.events), len(reports))
 
     def test_christmas(self):
         titles = ["Coastal Flood Warning", "Beach Hazards Statement", "High Surf Advisory"]
@@ -349,7 +371,7 @@ class WorkerTests(unittest.TestCase):
             event("c", kind="city"), event("d", kind="city"))
         self.fetch.return_value = self.data
         # Local score ties are broken by the stable source key.
-        self.model.return_value = response([0, 2])
+        self.model.return_value = response([0, 3, 2])
         ranker.run()
         self.data["events"][0]["end"] = NOW
         self.assertEqual(self.board()["groups"], [[1], [3]])
@@ -406,24 +428,28 @@ class WorkerTests(unittest.TestCase):
                                     "local_only": {"private": "hidden-field"},
                                     "request_defaults": {"model": "unused-model"}}))
         path.chmod(0o600)
-        self.data = snapshot(event("a", routes=["J"]), event("b", routes=["F"]))
+        self.data = snapshot(event("a", routes=["J"]), event("b", routes=["F"]),
+                             event("c", routes=["38"]))
         self.fetch.return_value = self.data
         plan = ranking.prepare(self.data, NOW)
         self.assertTrue(plan.needs_ai)
         alternate = plan.model_input()["candidates"][0]["also_covers"][0]["id"]
         with self.assertRaises(ValueError):
-            plan.validate([0, alternate])
-        self.model.return_value = response([alternate])
+            plan.validate([alternate, alternate])
+        self.model.return_value = response([alternate, 0])
         self.assertEqual(ranker.run()["status"], "published")
         body = self.model.call_args.args[0]
         self.assertIn("Prefer this route", body["instructions"])
         self.assertNotIn("hidden-field", json.dumps(body))
         self.assertNotEqual(body["model"], "unused-model")
         self.assertEqual(self.board()["groups"], [[1, 0]])
-        self.assertEqual(self.data["localBoard"]["groups"], [[0, 1]])
+        self.assertEqual(self.data["localBoard"]["groups"], [[0, 1, 2]])
         self.data["events"][0]["summary"] = "Updated service"
+        self.data["events"].append(event("d", routes=["N"]))
         self.assertEqual(self.board()["groups"], [[1, 0]])
         self.assertTrue(self.board()["retained"])
+        self.data["events"][1]["end"] = NOW
+        self.assertEqual(self.board()["groups"], [[0]])
 
     def test_failure_budget_and_stale_response(self):
         self.model.side_effect = TimeoutError
