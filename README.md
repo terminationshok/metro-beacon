@@ -52,6 +52,13 @@ install -m 600 /path/to/Metro-beacon-ranking.json ~/.config/metro-beacon/Metro-b
 
 Use scope `shared_sf_bay_area` for this public dashboard. The optional `pins` array lists exact public event keys in priority order. The profile also accepts `request_defaults.model` and `ranking_instructions`.
 
+To enable personalized AI ranking on a deployment, install the private profile as
+`~/.config/metro-beacon/neko-private-v2.json` with mode 0600. Its scope must be
+`private_single_user`. Only its `ranking_instructions` are appended to the AI prompt.
+The resulting AI selections appear on that deployment's dashboard. The AI can
+choose a lead report within a freeway or transit card; the local board keeps its
+general impact ordering. Keep the profile outside the repository.
+
 To inspect ranking manually, start the backend and run one of these commands as the same OS user. Add `--port` if the backend uses a different port.
 
 | Command | Result |

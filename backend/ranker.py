@@ -30,7 +30,7 @@ DEFAULT_INSTRUCTIONS = [
 
 
 def policy():
-    """Accept only the shared profile. Build the request from an explicit allowlist."""
+    """Load shared settings and optionally append the installed private instructions."""
     for name in ("Metro-beacon-ranking.json", "neko-ranking.json"):
         try:
             profile = json.loads(keys.read_private(keys.KEY_DIR / name))
@@ -53,6 +53,18 @@ def policy():
     model = defaults.get("model", "gpt-6-luna")
     if not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", model):
         raise ValueError("Invalid model")
+    try:
+        private = json.loads(keys.read_private(keys.KEY_DIR / "neko-private-v2.json"))
+    except FileNotFoundError:
+        pass
+    else:
+        if not isinstance(private, dict) or private.get("scope") != "private_single_user":
+            raise ValueError("Expected private Neko settings")
+        preferred = private.get("ranking_instructions")
+        if (not isinstance(preferred, list) or not preferred
+                or not all(isinstance(s, str) and s.strip() for s in preferred)):
+            raise ValueError("Invalid private ranking instructions")
+        instructions = [*instructions, *preferred]
     return {"model": model, "instructions": "\n".join(instructions), "pins": pins}
 
 
@@ -62,8 +74,14 @@ def payload(plan, settings):
         "properties": {"ordered_ids": {"type": "array", "maxItems": plan.slots,
                                        "items": {"type": "integer", "minimum": 0}}},
     }
+    instructions = settings["instructions"]
+    if plan.report_choices:
+        instructions += ("\nFor grouped freeway and transit candidates, select the ID of the "
+                         "preferred lead report, using either the candidate ID or an also_covers "
+                         "report ID. Select at most one ID from each group. All reports remain on "
+                         "that card. Fixed cards cannot be changed.")
     return {
-        "model": settings["model"], "store": False, "instructions": settings["instructions"],
+        "model": settings["model"], "store": False, "instructions": instructions,
         "input": json.dumps(plan.model_input(), ensure_ascii=False, separators=(",", ":")),
         "reasoning": {"effort": "low"}, "max_output_tokens": 512,
         "text": {"format": {"type": "json_schema", "name": "metro_beacon_ranking",
@@ -164,8 +182,7 @@ def order(plan, settings, ids, created):
         # Numeric model IDs belong to one snapshot. Save the selected groups'
         # stable source keys too, including related reports, for later refreshes.
         "selected_keys": [[plan.events[i]["key"] for i in group]
-                          for group in (plan.candidates[n - len(plan.fixed)]
-                                        for n in plan.validate(ids))],
+                          for group in plan.selected_groups(ids)],
     }
 
 
@@ -185,10 +202,10 @@ def retained(plan, settings):
     for keys in saved:
         if len(choices) >= plan.slots:
             break
-        match = next((n for n, keys_now in current if n not in choices
+        match = next((n for n, keys_now in current if n not in [plan.choice_group(choice) for choice in choices]
                       and keys_now.intersection(keys)), None)
         if match is not None:
-            choices.append(match)
+            choices.append(plan.choice_for_key(match, keys[0]))
     if not choices:
         return None
     # Fill vacated slots with the local suggestions, respecting the number of
@@ -198,7 +215,7 @@ def retained(plan, settings):
         if len(choices) >= min(plan.slots, len(saved)):
             break
         n = len(plan.fixed) + plan.candidates.index(group)
-        if n not in choices:
+        if n not in [plan.choice_group(choice) for choice in choices]:
             choices.append(n)
     return plan.validate(choices)
 

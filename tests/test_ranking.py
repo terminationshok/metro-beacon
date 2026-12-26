@@ -399,6 +399,32 @@ class WorkerTests(unittest.TestCase):
         new.unlink()
         self.assertEqual(ranker.policy()["instructions"], "Old")
 
+    def test_private_profile_selects_travel_lead_and_survives_refresh(self):
+        path = keys.KEY_DIR / "neko-private-v2.json"
+        path.write_text(json.dumps({"scope": "private_single_user",
+                                    "ranking_instructions": ["Prefer this route"],
+                                    "local_only": {"private": "hidden-field"},
+                                    "request_defaults": {"model": "unused-model"}}))
+        path.chmod(0o600)
+        self.data = snapshot(event("a", routes=["J"]), event("b", routes=["F"]))
+        self.fetch.return_value = self.data
+        plan = ranking.prepare(self.data, NOW)
+        self.assertTrue(plan.needs_ai)
+        alternate = plan.model_input()["candidates"][0]["also_covers"][0]["id"]
+        with self.assertRaises(ValueError):
+            plan.validate([0, alternate])
+        self.model.return_value = response([alternate])
+        self.assertEqual(ranker.run()["status"], "published")
+        body = self.model.call_args.args[0]
+        self.assertIn("Prefer this route", body["instructions"])
+        self.assertNotIn("hidden-field", json.dumps(body))
+        self.assertNotEqual(body["model"], "unused-model")
+        self.assertEqual(self.board()["groups"], [[1, 0]])
+        self.assertEqual(self.data["localBoard"]["groups"], [[0, 1]])
+        self.data["events"][0]["summary"] = "Updated service"
+        self.assertEqual(self.board()["groups"], [[1, 0]])
+        self.assertTrue(self.board()["retained"])
+
     def test_failure_budget_and_stale_response(self):
         self.model.side_effect = TimeoutError
         with self.assertRaises(TimeoutError):

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 PACIFIC = ZoneInfo("America/Los_Angeles")
 LIMIT = 4
 MAX_CANDIDATES = 64
-POLICY_VERSION = 3
+POLICY_VERSION = 4
 
 MAJOR = re.compile(
     r"\b(shuttles?|replac\w*|substitut\w*|suspend\w*|no service|bus bridge|"
@@ -109,6 +109,10 @@ def describe(event):
         data["severity"] = event["severity"]
     if event.get("roadStates"):
         data["road_states"] = event["roadStates"]
+    if event.get("highways"):
+        data["highways"] = event["highways"]
+    if event.get("routes"):
+        data["routes"] = event["routes"]
     if event.get("start"):
         data["start"] = timestamp(event["start"])
     if not event.get("openEnded"):
@@ -130,15 +134,45 @@ class Plan:
 
     @property
     def needs_ai(self):
-        return self.slots > 0 and len(self.candidates) > 1
+        return self.slots > 0 and (len(self.candidates) > 1 or bool(self.report_choices))
+
+    @property
+    def report_choices(self):
+        choices = {}
+        number = len(self.fixed) + len(self.candidates)
+        for group_id, group in enumerate(self.candidates, len(self.fixed)):
+            if group_key(self.events[group[0]]) in (("freeway",), ("transit",)):
+                for offset in range(1, len(group)):
+                    choices[number] = (group_id, offset)
+                    number += 1
+        return choices
+
+    def choice_group(self, choice):
+        return self.report_choices.get(choice, (choice, 0))[0]
+
+    def choice_for_key(self, group_id, key):
+        group = self.candidates[group_id - len(self.fixed)]
+        for choice, (number, offset) in self.report_choices.items():
+            if number == group_id and self.events[group[offset]]["key"] == key:
+                return choice
+        return group_id
 
     def validate(self, ids):
         low = len(self.fixed)
         if (not isinstance(ids, list) or len(ids) > self.slots
-                or any(type(i) is not int or not low <= i < low + len(self.candidates) for i in ids)
-                or len(set(ids)) != len(ids)):
+                or any(type(i) is not int or not low <= self.choice_group(i) < low + len(self.candidates) for i in ids)
+                or len({self.choice_group(i) for i in ids}) != len(ids)):
             raise ValueError("Invalid selection")
         return ids
+
+    def selected_groups(self, ids):
+        choices = self.report_choices
+        groups = []
+        for choice in self.validate(ids):
+            number, offset = choices.get(choice, (choice, 0))
+            group = self.candidates[number - len(self.fixed)]
+            groups.append([group[offset], *group[:offset], *group[offset + 1:]])
+        return groups
 
     def board(self, ids=None):
         """Return groups of indices into this response's events, lead first."""
@@ -160,7 +194,7 @@ class Plan:
                 choices.append(group)
                 covered.update(self.events[i]["title"] for i in group)
         else:
-            choices = [self.candidates[i - len(self.fixed)] for i in self.validate(ids)]
+            choices = self.selected_groups(ids)
         return {"groups": self.fixed[:LIMIT] + choices, "overflow": self.fixed[LIMIT:],
                 "mode": "local" if ids is None else "ai"}
 
@@ -183,11 +217,19 @@ class Plan:
         return digest([POLICY_VERSION, policy, self.unavailable, len(self.fixed), groups])
 
     def model_input(self):
+        report_ids = {location: choice for choice, location in self.report_choices.items()}
         def group_data(number, group):
             lead, *others = group
             data = {"id": number, **describe(self.events[lead])}
             if others:
-                data["also_covers"] = [describe(self.events[i]) for i in others[:8]]
+                reports = []
+                selectable = (number, 1) in report_ids
+                for offset, i in enumerate(others if selectable else others[:8], 1):
+                    report = describe(self.events[i])
+                    if selectable:
+                        report["id"] = report_ids[number, offset]
+                    reports.append(report)
+                data["also_covers"] = reports
                 data["report_count"] = len(group)
             return data
 
