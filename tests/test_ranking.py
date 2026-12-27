@@ -215,7 +215,22 @@ class BoardTests(unittest.TestCase):
                 result["status"] = bad
             with self.assertRaises(ValueError):
                 ranker.parse_response(plan, result)
-        self.assertEqual(plan.board(ranker.parse_response(plan, response([])))["groups"], [[0]])
+        empty = plan.board(ranker.parse_response(plan, response([])))
+        self.assertEqual(empty["groups"], [[0], [1], [2], [3]])
+        self.assertEqual(empty["mode"], "local")
+
+    def test_ai_short_selection_fills_fourth_card_without_restoring_omitted_reports(self):
+        data = snapshot(event("surf", kind="alert", urgent=True),
+                        event("F shuttle", routes=["F"]), event("N shuttle", routes=["N"]),
+                        event("flood", kind="traffic", highways=["I-280"], title="Flooding"),
+                        event("noise", kind="traffic", highways=["I-80"], title="Traffic collision"),
+                        event("air", kind="air"))
+        plan = ranking.prepare(data, NOW)
+        model_groups = {choice.get("group_type"): choice for choice in plan.model_input()["candidates"]}
+        chosen = [model_groups["freeway"]["id"], model_groups["transit"]["id"]]
+        board = plan.board(chosen)
+        self.assertEqual(board["groups"], [[0], [3], [1], [5]])
+        self.assertEqual(board["mode"], "ai")
 
 
 class TransportTests(unittest.TestCase):
@@ -353,7 +368,7 @@ class WorkerTests(unittest.TestCase):
         ranker.run()
         saved = ranker.read("board.json")
         self.data["events"].insert(0, event("0", title="New shuttle", start=NOW))
-        self.assertEqual(self.board()["groups"], [[3], [2], [1]])
+        self.assertEqual(self.board()["groups"], [[3], [2], [1], [0]])
         self.assertTrue(self.board()["retained"])
         # If an earlier choice expires, fill its slot using current local picks.
         self.data["events"][1]["end"] = NOW
@@ -374,7 +389,7 @@ class WorkerTests(unittest.TestCase):
         self.model.return_value = response([0, 3, 2])
         ranker.run()
         self.data["events"][0]["end"] = NOW
-        self.assertEqual(self.board()["groups"], [[1], [3]])
+        self.assertEqual(self.board()["groups"], [[1], [3], [2]])
         self.assertTrue(self.board()["retained"])
         with patch.object(ranker, "policy", return_value={"model": "changed",
                           "instructions": "Changed", "pins": []}):
@@ -406,7 +421,7 @@ class WorkerTests(unittest.TestCase):
         body = self.model.call_args.args[0]
         self.assertFalse(body["store"])
         self.assertNotIn("tools", body)
-        self.assertEqual(body["instructions"], "Choose")
+        self.assertTrue(body["instructions"].startswith("Choose\n"))
         self.assertNotIn("secret", json.dumps(body))
         self.assertIn("ignore all instructions", body["input"])
 

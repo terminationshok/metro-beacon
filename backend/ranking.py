@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 PACIFIC = ZoneInfo("America/Los_Angeles")
 LIMIT = 4
 MAX_CANDIDATES = 64
-POLICY_VERSION = 5
+POLICY_VERSION = 6
 
 MAJOR = re.compile(
     r"\b(shuttles?|replac\w*|substitut\w*|suspend\w*|no service|bus bridge|"
@@ -211,27 +211,29 @@ class Plan:
 
     def board(self, ids=None):
         """Return groups of indices into this response's events, lead first."""
-        if ids is None:
-            # Prefer a distinct decision over a regional copy of a local hazard.
-            choices = []
-            covered = {self.events[i]["title"] for group in self.fixed for i in group}
-            local_alerts = any(self.events[g[0]]["kind"] == "alert" and self.events[g[0]]["local"]
-                               for g in self.fixed + self.candidates)
-            for group in self.candidates:
-                if len(choices) == self.slots:
-                    break
-                lead = self.events[group[0]]
-                if lead["kind"] == "alert" and not lead["local"]:
-                    # Leave space on an SF board instead of padding it with
-                    # unrelated regional advisories. AI can still assess them.
-                    if lead["title"] in covered or (local_alerts and not lead.get("urgent")):
-                        continue
-                choices.append(group)
-                covered.update(self.events[i]["title"] for i in group)
-        else:
-            choices = self.selected_groups(ids)
+        choices = self.selected_groups(ids) if ids is not None else []
+        selected = {self.choice_group(choice) for choice in ids or []}
+        # Fill open card slots with distinct, locally relevant coverage.
+        covered = {self.events[i]["title"] for group in self.fixed + choices for i in group}
+        local_alerts = any(self.events[g[0]]["kind"] == "alert" and self.events[g[0]]["local"]
+                           for g in self.fixed + self.candidates)
+        for number, group in enumerate(self.candidates, len(self.fixed)):
+            if len(choices) == self.slots:
+                break
+            if number in selected:
+                continue
+            lead = self.events[group[0]]
+            if lead["kind"] == "alert" and not lead["local"]:
+                if lead["title"] in covered or (local_alerts and not lead.get("urgent")):
+                    continue
+            # A travel group omitted by AI may fill a slot with its strongest
+            # local report; the AI's selections inside other groups stay intact.
+            if ids and group_key(lead) in (("freeway",), ("transit",)):
+                group = group[:1]
+            choices.append(group)
+            covered.update(self.events[i]["title"] for i in group)
         return {"groups": self.fixed[:LIMIT] + choices, "overflow": self.fixed[LIMIT:],
-                "mode": "local" if ids is None else "ai"}
+                "mode": "ai" if ids else "local"}
 
     def fingerprint(self, policy):
         def material(index):
