@@ -62,19 +62,35 @@ async function refresh() {
 }
 
 function useLocation() {
+  const status = el('location-status');
+  if (!window.isSecureContext) {
+    status.textContent = 'Open Airspace Beacon over HTTPS to use your location.';
+    return;
+  }
+  if (!navigator.geolocation) {
+    status.textContent = 'Your browser does not support location access.';
+    return;
+  }
   locate.disabled = true;
+  status.textContent = 'Requesting your location…';
   navigator.geolocation.getCurrentPosition(position => {
     query = '?' + new URLSearchParams({ lat: position.coords.latitude, lon: position.coords.longitude });
     el('origin').textContent = 'Near your location';
+    status.textContent = '';
+    locate.disabled = false;
     el('result').hidden = true;
     el('stations').hidden = true;
     el('status').textContent = 'Loading nearby PurpleAir readings…';
-    locate.hidden = true;
     refresh();
-  }, () => {
-    el('origin').textContent = 'San Francisco · Your location is unavailable';
+  }, error => {
+    const messages = {
+      1: 'Location access was denied. Allow location access in your browser settings and try again.',
+      2: 'Your device could not determine its location. Try again.',
+      3: 'Your location request timed out. Try again.'
+    };
+    status.textContent = messages[error.code] || 'Your location is unavailable. Try again.';
     locate.disabled = false;
-  }, { maximumAge: 300000, timeout: 8000 });
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -82,8 +98,4 @@ document.addEventListener('visibilitychange', () => {
   else refresh();
 });
 refresh();
-if (navigator.geolocation) {
-  locate.hidden = false;
-  locate.addEventListener('click', useLocation);
-  useLocation();
-}
+locate.addEventListener('click', useLocation);

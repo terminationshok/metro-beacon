@@ -1,16 +1,20 @@
 .airspace { max-width: 720px; }
-.location { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
+.location { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .location button {
-  background: transparent;
-  border: 0;
-  padding: 4px 0;
-  color: #d7e9f7;
+  background: #304a60;
+  border: 1px solid #7890a0;
+  border-radius: 7px;
+  min-height: 44px;
+  padding: 8px 16px;
+  color: #eaf1f7;
   font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  font-weight: 600;
   cursor: pointer;
 }
+.location button:hover:not(:disabled) { background: #405d75; }
+.location button:disabled { opacity: .65; cursor: wait; }
 .location button:focus-visible { outline: 2px solid #dcecff; outline-offset: 4px; }
+#location-status:not(:empty) { margin-top: 8px; font-size: 14px; }
 .airspace .reading {
   background: linear-gradient(100deg, #0d2135f5, #102336c4 65%, #10233688),
               url('../images/air-quality.webp') center 46% / cover;

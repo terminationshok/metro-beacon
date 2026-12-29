@@ -17,9 +17,10 @@
     <a class="dashboard-link" href="index.html">← Metro Beacon</a>
     <h1>Airspace Beacon</h1>
     <div class="location">
-      <p id="origin">San Francisco · Default location</p>
-      <button type="button" id="locate" hidden>Use my location</button>
+      <p id="origin" role="status">San Francisco · Default location</p>
+      <button type="button" id="locate">Use my location</button>
     </div>
+    <p id="location-status" role="status"></p>
     <section class="reading" aria-labelledby="reading-title">
       <h2 id="reading-title">Outdoor air quality</h2>
       <p id="status" role="status">Loading PurpleAir readings…</p>
