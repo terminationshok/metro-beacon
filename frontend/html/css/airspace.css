@@ -1,0 +1,34 @@
+.airspace { max-width: 720px; }
+.location { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
+.location button {
+  background: transparent;
+  border: 0;
+  padding: 4px 0;
+  color: #d7e9f7;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.location button:focus-visible { outline: 2px solid #dcecff; outline-offset: 4px; }
+.airspace .reading {
+  background: linear-gradient(100deg, #0d2135f5, #102336c4 65%, #10233688),
+              url('../images/air-quality.webp') center 46% / cover;
+}
+.airspace .measurement { color: #eaf1f7; font-weight: 600; }
+.measurement strong { font-size: clamp(48px, 10vw, 72px); line-height: 1.1; }
+#category { font-size: 20px; color: #f4f7fc; }
+#concentration { margin-top: 12px; }
+#sensors { padding: 0; list-style: none; }
+#sensors li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #7890a044;
+  overflow-wrap: anywhere;
+}
+#sensors span { color: #c4d5e2; font-size: 14px; }

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0a1725">
+  <title>Airspace Beacon · Metro Beacon</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/about.css">
+  <link rel="stylesheet" href="css/airspace.css">
+  <script defer src="js/airspace.js"></script>
+</head>
+<body>
+  <main class="about-page airspace">
+    <a class="dashboard-link" href="index.html">← Metro Beacon</a>
+    <h1>Airspace Beacon</h1>
+    <div class="location">
+      <p id="origin">San Francisco · Default location</p>
+      <button type="button" id="locate" hidden>Use my location</button>
+    </div>
+    <section class="reading" aria-labelledby="reading-title">
+      <h2 id="reading-title">Outdoor air quality</h2>
+      <p id="status" role="status">Loading PurpleAir readings…</p>
+      <noscript>Enable JavaScript to load sensor readings.</noscript>
+      <div id="result" hidden>
+        <p class="measurement"><strong id="aqi"></strong> US AQI</p>
+        <p id="category"></p>
+        <p id="concentration"></p>
+      </div>
+    </section>
+    <section id="stations" hidden aria-labelledby="stations-title">
+      <h2 id="stations-title"></h2>
+      <p id="method"></p>
+      <ul id="sensors"></ul>
+    </section>
+  </main>
+</body>
+</html>

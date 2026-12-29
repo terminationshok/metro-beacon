@@ -72,6 +72,7 @@ To inspect ranking manually, start the backend and run one of these commands as 
 ## API and diagnostics
 
 - `GET /api/health` checks the backend process without contacting providers.
+- [Airspace Beacon](frontend/html/Airspace-Beacon.html) uses `GET /api/airspace?lat=…&lon=…` for the visitor's location. Omitting both coordinates selects San Francisco. It averages the four closest current outdoor sensors' raw 10-minute PM2.5 concentrations when all four are within 10 miles. Otherwise it uses only the closest reporting sensor, even beyond 10 miles. AQI is calculated from the resulting concentration. The backend shares regional PurpleAir lookups for 15 minutes and excludes readings aged 30 minutes or more.
 - `GET /api/events` returns notices in `events` and provider status in `sources`. Each group in `board.groups` or `board.overflow` lists indices into the same response's `events` array, with the lead notice first. Available feeds continue to serve during a partial outage. HTTP 503 means every enabled feed failed.
 - `GET /api/events?view=1` also schedules a ranking check. The dashboard polls once a minute while visible, or every five seconds while `board.refreshing` is true.
 - `GET /api/events?ai=0` returns the local selection without scheduling a ranking check, even if `view=1` is present. Every response includes `localBoard` for the same snapshot so the dashboard can switch off AI immediately.

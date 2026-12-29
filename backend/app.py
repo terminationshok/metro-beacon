@@ -1,6 +1,7 @@
 """WSGI application with demand-driven feed and ranking caches."""
 
 from concurrent.futures import ThreadPoolExecutor, wait
+from functools import partial
 import json
 import mimetypes
 from pathlib import Path
@@ -8,13 +9,14 @@ from threading import Lock
 import time
 from urllib.parse import parse_qs, quote
 
-from . import ranker, sources
+from . import airspace, ranker, sources
 from .keys import load_key
 
 WEB = Path(__file__).resolve().parents[1] / "frontend" / "html"
 ASSETS = {
     "index.html", "css/dashboard.css", "js/dashboard.js", "js/ranking.js", "js/live.js",
     "nws.html", "css/nws.css", "js/nws.js", "js/feeds.js",
+    "Airspace-Beacon.html", "js/airspace.js", "css/airspace.css",
     "images/air-quality.webp", "images/muni.jpg", "images/surf.webp", "images/weather-atlas.jpg",
     "about.html", "css/about.css", "favicon.ico", "favicon.svg", "apple-touch-icon.png",
     "site.webmanifest",
@@ -84,7 +86,24 @@ class Dashboard:
             "PurpleAir": Feed(sources.air, 900, air_key) if air_key else None,
         }
         self.workers = ThreadPoolExecutor(max_workers=len(self.feeds))
+        self.air_regions = {}
+        self.air_lock = Lock()
         self.view_ranker = ranker.ViewRanker(self.snapshot)
+
+    def air_region(self, box):
+        with self.air_lock:
+            if box not in self.air_regions:
+                # Bound regional lookups against the shared provider key. Keep
+                # fresh and in-flight requests so a cache miss cannot evict them.
+                if len(self.air_regions) >= 64:
+                    now = time.monotonic()
+                    self.air_regions = {key: feed for key, feed in self.air_regions.items()
+                                        if not feed.pending or not feed.pending.done() or feed.expires > now}
+                if len(self.air_regions) >= 64:
+                    return None
+                self.air_regions[box] = Feed(partial(airspace.sensor_rows, box), 900,
+                                             self.feeds["PurpleAir"].token)
+            return self.air_regions[box]
 
     def snapshot(self):
         tasks = {name: feed.schedule(self.workers) for name, feed in self.feeds.items() if feed}
@@ -123,6 +142,18 @@ class Dashboard:
                   and self.view_ranker.request()):
                 if result["board"]["mode"] == "local" or result["board"].get("retained"):
                     result["board"]["refreshing"] = True
+            body = json.dumps(result, allow_nan=False).encode()
+        elif path == "/api/airspace":
+            headers = [("X-Content-Type-Options", "nosniff"), ("Cache-Control", "private, no-store")]
+            try:
+                point = airspace.coordinates(parse_qs(environ.get("QUERY_STRING", ""), keep_blank_values=True))
+            except ValueError:
+                status, result = "400 Bad Request", {"status": "invalid-location"}
+            else:
+                result = (airspace.reading(*point, self.air_region, self.workers)
+                          if self.feeds["PurpleAir"] else {"status": "disabled"})
+                if result["status"] in ("disabled", "error", "busy"):
+                    status = "503 Service Unavailable"
             body = json.dumps(result, allow_nan=False).encode()
         elif path == "/api/health":
             body = b'{"status":"ok"}'

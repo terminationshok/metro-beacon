@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,7 +8,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 from wsgiref.util import setup_testing_defaults
 
-from backend import keys, sources
+from backend import airspace, keys, sources
 from backend.app import ASSETS, Dashboard
 
 TOKEN = "test-token+511/only="
@@ -88,10 +89,10 @@ class DashboardTests(unittest.TestCase):
         self.addCleanup(app.view_ranker.worker.shutdown)
         return app
 
-    def call(self, path="/api/events", method="GET"):
+    def call(self, path="/api/events", method="GET", query="url=https://example.com"):
         environ = {}
         setup_testing_defaults(environ)
-        environ.update(PATH_INFO=path, REQUEST_METHOD=method, QUERY_STRING="url=https://example.com")
+        environ.update(PATH_INFO=path, REQUEST_METHOD=method, QUERY_STRING=query)
         response = []
         body = b"".join(self.app(environ, lambda status, headers: response.append((status, headers))))
         self.assertNotIn(TOKEN.encode(), body)
@@ -211,6 +212,59 @@ class DashboardTests(unittest.TestCase):
     @patch("backend.sources.request_json", side_effect=TimeoutError(TOKEN))
     def test_all_failed(self, request):
         self.assertEqual(self.call()[0], 503)
+
+    @patch("backend.sources.request_json")
+    def test_airspace_four_or_one(self, request):
+        fields = ["pm2.5_10minute", "sensor_index", "longitude", "latitude", "last_seen", "name"]
+        for distances, expected in [
+                ([11, 3, 2, 1, 10], [3, 2, 1, 4]),
+                ([11, 3, 2, 1, 10.001], [3]),
+                ([2, 1], [1]),
+                ([30, 20], [1]),
+                ([], [])]:
+            with self.subTest(distances=distances):
+                self.app = self.new_app()
+                records = [[i * 10, i + 1, 0, math.degrees(d / airspace.EARTH_MILES), NOW, str(i)]
+                           for i, d in enumerate(distances)]
+                records += [[100, 100, 0, 0, NOW - 1800, "Stale"],
+                            [None, 101, 0, 0, NOW, "Missing PM2.5"],
+                            [10, 102, None, 0, NOW, "Missing location"]]
+                def in_box(host, path, params, headers):
+                    self.assertEqual((host, path), ("api.purpleair.com", "/v1/sensors"))
+                    self.assertEqual(params["location_type"], 0)
+                    self.assertEqual(headers, {"X-API-Key": AIR})
+                    return {"fields": fields, "data": [r for r in records if params["selat"] <= r[3] <= params["nwlat"]]}
+                request.side_effect = in_box
+                status, body = self.call("/api/airspace", query="lat=0&lon=0")
+                data = json.loads(body)
+                self.assertEqual(status, 200)
+                if expected:
+                    self.assertEqual([s["name"] for s in data["sensors"]], list(map(str, expected)))
+                    mean = 10 * sum(expected) / len(expected)
+                    self.assertEqual(data["pm25"], mean)
+                    self.assertEqual((data["aqi"], data["category"]), sources.pm25_aqi(mean))
+                else:
+                    self.assertEqual(data["status"], "empty")
+                count = request.call_count
+                self.assertEqual(self.call("/api/airspace", query="lat=0&lon=0")[1], body)
+                self.assertEqual(request.call_count, count)
+
+    @patch("backend.sources.request_json")
+    def test_airspace_location_and_provider_errors(self, request):
+        for query in ("lat=0", "lon=1", "lat=&lon=0", "lat=nan&lon=1",
+                      "lat=-91&lon=0", "lat=1&lon=181", "lat=1&lat=2&lon=3"):
+            self.assertEqual(self.call("/api/airspace", query=query)[0], 400)
+        request.assert_not_called()
+        request.side_effect = sources.UpstreamError(429)
+        self.assertEqual(self.call("/api/airspace")[0], 503)
+        lat, lon = airspace.SF
+        self.assertEqual(self.call("/api/airspace", query=f"lat={lat}&lon={lon}")[0], 503)
+        request.assert_called_once()
+        with patch.dict(os.environ, PURPLEAIR_API_KEY=""):
+            self.app = self.new_app()
+        status, body = self.call("/api/airspace")
+        self.assertEqual((status, json.loads(body)), (503, {"status": "disabled"}))
+        request.assert_called_once()
 
     @patch("backend.sources.request_json")
     def test_routes_and_static_boundary(self, request):
