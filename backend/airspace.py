@@ -76,14 +76,14 @@ def sensor_rows(box, now, token):
                    lat=lat, lon=lon, pm25=value, seen=seen * 1000)
 
 
-def reading(lat, lon, get_feed, workers):
+def reading(lat, lon, get_feed, workers, max_age=None):
     # Expand until the circle contains four sensors or, once the 10-mile
     # threshold is covered, at least one. A box corner alone proves neither.
     for radius in (2, 10, 100, 1000, 12500):
         feed = get_feed(bounds(lat, lon, radius))
         if feed is None:
             return {"status": "busy"}
-        state, rows = feed.schedule(workers).result()
+        state, rows = feed.schedule(workers, max_age=max_age).result()
         if state["status"] != "ok":
             return {"status": "error"}
         cutoff = int(time.time() * 1000) - MAX_AGE * 1000

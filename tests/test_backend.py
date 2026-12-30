@@ -249,6 +249,33 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(self.call("/api/airspace", query="lat=0&lon=0")[1], body)
                 self.assertEqual(request.call_count, count)
 
+    @patch("time.monotonic")
+    @patch("backend.sources.request_json")
+    def test_airspace_mixed_cache_ages(self, request, monotonic):
+        lat, lon = airspace.SF
+        request.side_effect = [
+            {"fields": ["sensor_index", "latitude", "longitude", "last_seen", "pm2.5_10minute"],
+             "data": [[index, lat, lon, NOW, value] for index in range(1, 5)]}
+            for value in (10, 20, 30)
+        ]
+        for age, query, calls in [
+                (0, "", 1),
+                (299, "max_age=300", 1),
+                (300, "", 1),
+                (300, "max_age=300", 2),
+                (301, "", 2),
+                (599, "max_age=300", 2),
+                (600, "max_age=60", 2),
+                (900, "", 2),
+                (1199, "", 2),
+                (1200, "", 3)]:
+            with self.subTest(elapsed=age, query=query):
+                monotonic.return_value = 10000 + age
+                status, body = self.call("/api/airspace", query=query)
+                self.assertEqual(status, 200)
+                self.assertEqual(request.call_count, calls)
+                self.assertEqual(json.loads(body)["pm25"], calls * 10)
+
     @patch("backend.sources.request_json")
     def test_airspace_location_and_provider_errors(self, request):
         for query in ("lat=0", "lon=1", "lat=&lon=0", "lat=nan&lon=1",

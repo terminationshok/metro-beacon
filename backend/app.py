@@ -33,13 +33,14 @@ class Feed:
         self.fallback_406 = fallback_406
         self.ttl = ttl
         self.token = token
-        self.expires = 0
+        self.refreshed_at = 0
         self.pending = None
         self.lock = Lock()
 
-    def schedule(self, workers):
+    def schedule(self, workers, max_age=None):
+        ttl = self.ttl if max_age is None else min(max_age, self.ttl)
         with self.lock:
-            if self.pending is None or (self.pending.done() and time.monotonic() >= self.expires):
+            if self.pending is None or (self.pending.done() and time.monotonic() >= self.refreshed_at + ttl):
                 self.pending = workers.submit(self.refresh)
             return self.pending
 
@@ -69,7 +70,7 @@ class Feed:
             return {"status": "error", "reason": type(exc).__name__, "checked": now}, []
         finally:
             # Cache failures too so repeated page loads cannot exhaust a provider's quota.
-            self.expires = time.monotonic() + self.ttl
+            self.refreshed_at = time.monotonic()
 
 
 class Dashboard:
@@ -98,7 +99,8 @@ class Dashboard:
                 if len(self.air_regions) >= 64:
                     now = time.monotonic()
                     self.air_regions = {key: feed for key, feed in self.air_regions.items()
-                                        if not feed.pending or not feed.pending.done() or feed.expires > now}
+                                        if not feed.pending or not feed.pending.done()
+                                        or feed.refreshed_at + feed.ttl > now}
                 if len(self.air_regions) >= 64:
                     return None
                 self.air_regions[box] = Feed(partial(airspace.sensor_rows, box), 900,
@@ -145,12 +147,14 @@ class Dashboard:
             body = json.dumps(result, allow_nan=False).encode()
         elif path == "/api/airspace":
             headers = [("X-Content-Type-Options", "nosniff"), ("Cache-Control", "private, no-store")]
+            query = parse_qs(environ.get("QUERY_STRING", ""), keep_blank_values=True)
             try:
-                point = airspace.coordinates(parse_qs(environ.get("QUERY_STRING", ""), keep_blank_values=True))
+                point = airspace.coordinates(query)
             except ValueError:
                 status, result = "400 Bad Request", {"status": "invalid-location"}
             else:
-                result = (airspace.reading(*point, self.air_region, self.workers)
+                max_age = 300 if query.get("max_age") == ["300"] else None
+                result = (airspace.reading(*point, self.air_region, self.workers, max_age=max_age)
                           if self.feeds["PurpleAir"] else {"status": "disabled"})
                 if result["status"] in ("disabled", "error", "busy"):
                     status = "503 Service Unavailable"
