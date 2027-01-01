@@ -1,13 +1,14 @@
 """Find current public outdoor PurpleAir readings near a point."""
 
+import heapq
+from itertools import islice
 import math
-import time
-
+import sqlite3
 from . import sources
+from .purpleair import Busy, DAY, Unavailable, WEEK
 
 SF = (37.7749, -122.4194)
 EARTH_MILES = 3958.7613
-MAX_AGE = 1800
 
 
 def coordinates(query):
@@ -33,74 +34,108 @@ def distance(lat, lon, other_lat, other_lon):
     return 2 * EARTH_MILES * math.asin(math.sqrt(min(1, a)))
 
 
-def bounds(lat, lon, radius):
-    # Nearby visitors share a box. Include the full search circle around each
-    # visitor even when their position is at the far corner of the grid cell.
-    digits = 2 if radius < 10 else 1
-    center_lat, center_lon = round(lat, digits), round(lon, digits)
-    angle = radius / EARTH_MILES + math.radians(10 ** -digits)
+def boxes(lat, lon, radius):
+    """Outward-snapped envelope in integer microdegrees, split at the dateline."""
+    angle = radius / EARTH_MILES
     height = math.degrees(angle)
-    north, south = min(90, center_lat + height), max(-90, center_lat - height)
-    west, east = -180, 180
-    if north < 90 and south > -90:
-        width = math.degrees(math.asin(math.sin(angle) / math.cos(math.radians(center_lat))))
-        if center_lon - width >= -180 and center_lon + width <= 180:
-            west, east = center_lon - width, center_lon + width
-    return north, west, south, east
-
-
-def sensor_rows(box, now, token):
-    north, west, south, east = box
-    data = sources.request_json("api.purpleair.com", "/v1/sensors", {
-        "fields": "name,latitude,longitude,last_seen,pm2.5_10minute",
-        "location_type": 0, "max_age": MAX_AGE,
-        "nwlat": north, "nwlng": west, "selat": south, "selng": east,
-    }, {"X-API-Key": token})
-    fields = data["fields"]
-    required = {"sensor_index", "latitude", "longitude", "last_seen", "pm2.5_10minute"}
-    if not required.issubset(fields) or not isinstance(data["data"], list):
-        raise ValueError("Invalid sensor response")
-    for row in data["data"]:
-        if not isinstance(row, list) or len(row) != len(fields):
-            continue
-        sensor = dict(zip(fields, row))
-        lat, lon = sensor["latitude"], sensor["longitude"]
-        value, seen, index = sensor["pm2.5_10minute"], sensor["last_seen"], sensor["sensor_index"]
-        if (type(index) is not int or index <= 0
-                or type(lat) not in (int, float) or not -90 <= lat <= 90
-                or type(lon) not in (int, float) or not -180 <= lon <= 180
-                or type(value) not in (int, float) or not math.isfinite(value) or value < 0
-                or type(seen) is not int or not now - MAX_AGE * 1000 < seen * 1000 <= now):
-            continue
-        yield dict(id=index, name=sources.clean(sensor.get("name")) or f"Sensor {index}",
-                   lat=lat, lon=lon, pm25=value, seen=seen * 1000)
-
-
-def reading(lat, lon, get_feed, workers, max_age=None):
-    # Expand until the circle contains four sensors or, once the 10-mile
-    # threshold is covered, at least one. A box corner alone proves neither.
-    for radius in (2, 10, 100, 1000, 12500):
-        feed = get_feed(bounds(lat, lon, radius))
-        if feed is None:
-            return {"status": "busy"}
-        state, rows = feed.schedule(workers, max_age=max_age).result()
-        if state["status"] != "ok":
-            return {"status": "error"}
-        cutoff = int(time.time() * 1000) - MAX_AGE * 1000
-        nearby = {}
-        for row in rows:
-            miles = distance(lat, lon, row["lat"], row["lon"])
-            if miles <= radius and row["seen"] > cutoff:
-                nearby[row["id"]] = dict(id=row["id"], name=row["name"], pm25=row["pm25"],
-                                         seen=row["seen"], miles=miles)
-        closest = sorted(nearby.values(), key=lambda row: (row["miles"], row["id"]))[:4]
-        if len(closest) == 4 and closest[3]["miles"] <= 10:
-            selected = closest
-        elif radius >= 10 and closest:
-            selected = closest[:1]
+    north, south = min(90, lat + height), max(-90, lat - height)
+    if north == 90 or south == -90:
+        intervals = [(-180, 180)]
+    else:
+        width = math.degrees(math.asin(min(1, math.sin(angle) / math.cos(math.radians(lat)))))
+        west, east = lon - width, lon + width
+        if west < -180:
+            intervals = [(-180, east), (west + 360, 180)]
+        elif east > 180:
+            intervals = [(west, 180), (-180, east - 360)]
         else:
-            continue
-        pm25 = math.fsum(row["pm25"] for row in selected) / len(selected)
-        aqi, category = sources.pm25_aqi(pm25)
-        return dict(status="ok", pm25=pm25, aqi=aqi, category=category, sensors=selected)
-    return {"status": "empty"}
+            intervals = [(west, east)]
+    return [(math.floor(south*100)*10000, math.floor(w*100)*10000,
+             math.ceil(north*100)*10000, math.ceil(e*100)*10000) for w, e in intervals]
+
+
+def nearest(lat, lon, radius, cache, envelopes):
+    candidates = []
+    for row in cache.candidates(envelopes):
+        miles = distance(lat, lon, row["lat"], row["lon"])
+        if miles <= radius + 1e-9:
+            candidates.append((miles, row["sensor_id"], row["name"], row["verified"]))
+    heapq.heapify(candidates)
+    verifications = 0
+    while candidates:
+        miles, sid, name, verified = heapq.heappop(candidates)
+        if radius == 300 and verified <= cache.now()-DAY:
+            if verifications >= 16:
+                raise Busy()
+            verifications += 1
+            try:
+                cache.verify_known(sid)
+            except (Unavailable, sources.UpstreamError, Busy):
+                # Only an unexpired directory entry with a valid reading may be used.
+                if verified > cache.now()-WEEK:
+                    yield miles, sid, name
+                continue
+            row = cache.sensor(sid)
+            if row:
+                updated = distance(lat,lon,row["lat"],row["lon"])
+                if updated <= radius + 1e-9:
+                    heapq.heappush(candidates,(updated,sid,row["name"],row["verified"]))
+        else:
+            yield miles, sid, name
+
+
+def reading(lat, lon, cache, ttl=900):
+    checked = {}
+    discovery_left = 16
+    failure = None
+    discovery_failed = False
+    try:
+        cache.count("airspace_requests")
+        for radius in (2, 10, 300):
+            envelopes = boxes(lat, lon, radius)
+            if radius <= 10 and not discovery_failed:
+                for box in envelopes:
+                    try:
+                        discovery_left -= cache.cover(box, discovery_left)
+                    except (Busy, Unavailable, sources.UpstreamError) as exc:
+                        # A failed expansion must not discard valid readings found
+                        # in the smaller circle or verified by another client.
+                        failure = -1 if isinstance(exc, Busy) else 503
+                        discovery_failed = True
+                        break
+            candidates = nearest(lat, lon, radius, cache, envelopes)
+            target = 1 if radius == 300 else 4
+            selected = []
+            while len(selected) < target:
+                batch = list(islice(candidates, target - len(selected)))
+                if not batch:
+                    break
+                missing = [sid for _, sid, _ in batch if sid not in checked]
+                if len(checked) + len(missing) > 64:
+                    raise Busy()
+                if missing:
+                    checked.update(dict.fromkeys(missing))
+                    result = cache.measure(missing, ttl)
+                    failure = result.failure or failure
+                    checked.update(result)
+                for miles, sid, name in batch:
+                    value = checked[sid]
+                    if value and cache.valid(value["observed_at"]):
+                        selected.append(dict(id=sid, name=name, miles=miles,
+                                             seen=value["observed_at"] * 1000,
+                                             pm25=value["pm25_10minute"]))
+            selected = [row for row in selected if cache.valid(row["seen"] / 1000)]
+            if len(selected) < 4 and radius == 2:
+                continue
+            if selected:
+                selected = selected if len(selected) == 4 else selected[:1]
+                pm25 = math.fsum(row["pm25"] for row in selected) / len(selected)
+                aqi, category = sources.pm25_aqi(pm25)
+                return dict(status="ok", pm25=pm25, aqi=aqi, category=category, sensors=selected)
+        if failure:
+            cache.raise_failure(failure)
+        return {"status": "empty"}
+    except Busy:
+        return {"status": "busy"}
+    except (Unavailable, sources.UpstreamError, sqlite3.Error):
+        return {"status": "error"}

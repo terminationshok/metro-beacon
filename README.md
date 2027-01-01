@@ -72,7 +72,22 @@ To inspect ranking manually, start the backend and run one of these commands as 
 ## API and diagnostics
 
 - `GET /api/health` checks the backend process without contacting providers.
-- [Airspace Beacon](frontend/html/Airspace-Beacon.html) starts with San Francisco readings. Selecting **Use my location** requests the visitor's browser coordinates and uses `GET /api/airspace?lat=…&lon=…` to update the readings. It averages the four closest current outdoor sensors' raw 10-minute PM2.5 concentrations when all four are within 10 miles. Otherwise it uses only the closest reporting sensor, even beyond 10 miles. AQI is calculated from the resulting concentration. Regional PurpleAir lookups are cached for 15 minutes by default. A request with `max_age=300` refreshes the shared region when its cached lookup is at least five minutes old. Both request types exclude sensor readings aged 30 minutes or more.
+- [Airspace Beacon](frontend/html/Airspace-Beacon.html) starts in San Francisco. Selecting **Use my location** queries `GET /api/airspace?lat=…&lon=…`. Discovery starts at two miles and expands to ten miles if needed. With four valid outdoor sensors inside ten miles, the backend averages the four closest raw 10-minute PM2.5 concentrations before calculating AQI. Otherwise it uses the closest valid sensor. The fallback beyond ten miles covers previously discovered sensors within 300 miles.
+
+### PurpleAir cache and budgets
+
+The Watch, website and dashboard sensor 62233 share the latest reading per sensor in `~/.cache/metro-beacon/purpleair.sqlite3`. Set `PURPLEAIR_CACHE_PATH` to use a different private directory on a local filesystem shared by the backend workers. Discovery results, including empty areas, are fresh for 24 hours. During failures the service can use metadata verified in the last seven days. Measurements refresh on demand every 15 minutes, or after five minutes for `max_age=300`. An observation expires one hour after the provider last saw the sensor, including during outages.
+
+| Environment setting | Default | Meaning |
+| --- | ---: | --- |
+| `PURPLEAIR_DAILY_CALLS` | 1000 | Maximum upstream attempts per UTC day across both endpoints |
+| `PURPLEAIR_DAILY_DISCOVERIES` | 100 | Sub-limit for geographic and metadata verification requests |
+| `PURPLEAIR_DAILY_POINTS` | 25000 | Estimated daily point budget |
+| `PURPLEAIR_DISCOVERY_RESERVE_ROWS` | 128 | Rows provisionally reserved before a geographic query |
+| `PURPLEAIR_METADATA_ROW_POINTS` | 4 | Provisional field cost per metadata row |
+| `PURPLEAIR_MEASUREMENT_ROW_POINTS` | 3 | Provisional field cost per measurement row |
+
+Each admitted request reserves five base points plus estimated row costs. On a readable response the ledger reconciles to the number of rows returned, including rows later rejected for quality. Ambiguous failures retain the reservation. A dense geographic response can exceed its reservation. The ledger covers requests made through this database; PurpleAir's organization billing provides the actual spend. The `usage` table contains daily aggregate counters for up to 31 UTC dates. With the SQLite CLI, `SELECT day, metric, value FROM usage ORDER BY day DESC, metric;` reads those counters without requesting sensor data.
 - `GET /api/events` returns notices in `events` and provider status in `sources`. Each group in `board.groups` or `board.overflow` lists indices into the same response's `events` array, with the lead notice first. Available feeds continue to serve during a partial outage. HTTP 503 means every enabled feed failed.
 - `GET /api/events?view=1` also schedules a ranking check. The dashboard polls once a minute while visible, or every five seconds while `board.refreshing` is true.
 - `GET /api/events?ai=0` returns the local selection without scheduling a ranking check, even if `view=1` is present. Every response includes `localBoard` for the same snapshot so the dashboard can switch off AI immediately.

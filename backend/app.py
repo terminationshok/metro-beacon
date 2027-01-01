@@ -1,7 +1,6 @@
 """WSGI application with demand-driven feed and ranking caches."""
 
 from concurrent.futures import ThreadPoolExecutor, wait
-from functools import partial
 import json
 import mimetypes
 from pathlib import Path
@@ -9,7 +8,7 @@ from threading import Lock
 import time
 from urllib.parse import parse_qs, quote
 
-from . import airspace, ranker, sources
+from . import airspace, purpleair, ranker, sources
 from .keys import load_key
 
 WEB = Path(__file__).resolve().parents[1] / "frontend" / "html"
@@ -77,6 +76,7 @@ class Dashboard:
     def __init__(self):
         token = load_key("511")
         air_key = load_key("purpleair")
+        self.air_cache = purpleair.Cache(air_key) if air_key else None
         self.feeds = {
             "NWS alerts": Feed(sources.alerts, 60),
             "NWS forecast": Feed(sources.forecast, 600),
@@ -84,28 +84,20 @@ class Dashboard:
             "BART": Feed(sources.bart, 240, token) if token else None,
             "Muni": Feed(sources.muni, 240, token) if token else None,
             "Traffic": Feed(sources.traffic, 240, token, fallback_406=sources.trams_traffic) if token else None,
-            "PurpleAir": Feed(sources.air, 900, air_key) if air_key else None,
+            "PurpleAir": Feed(self.fixed_air, 0, air_key) if air_key else None,
         }
         self.workers = ThreadPoolExecutor(max_workers=len(self.feeds))
-        self.air_regions = {}
-        self.air_lock = Lock()
         self.view_ranker = ranker.ViewRanker(self.snapshot)
 
-    def air_region(self, box):
-        with self.air_lock:
-            if box not in self.air_regions:
-                # Bound regional lookups against the shared provider key. Keep
-                # fresh and in-flight requests so a cache miss cannot evict them.
-                if len(self.air_regions) >= 64:
-                    now = time.monotonic()
-                    self.air_regions = {key: feed for key, feed in self.air_regions.items()
-                                        if not feed.pending or not feed.pending.done()
-                                        or feed.refreshed_at + feed.ttl > now}
-                if len(self.air_regions) >= 64:
-                    return None
-                self.air_regions[box] = Feed(partial(airspace.sensor_rows, box), 900,
-                                             self.feeds["PurpleAir"].token)
-            return self.air_regions[box]
+    def fixed_air(self, now, token):
+        self.air_cache.count("dashboard_requests")
+        result = self.air_cache.measure([62233], 900)
+        row = result.get(62233)
+        if row is None:
+            if result.failure:
+                self.air_cache.raise_failure(result.failure)
+            raise ValueError("No current sensor reading")
+        yield sources.air_event(row["pm25_10minute"], row["observed_at"] * 1000)
 
     def snapshot(self):
         tasks = {name: feed.schedule(self.workers) for name, feed in self.feeds.items() if feed}
@@ -154,7 +146,7 @@ class Dashboard:
                 status, result = "400 Bad Request", {"status": "invalid-location"}
             else:
                 max_age = 300 if query.get("max_age") == ["300"] else None
-                result = (airspace.reading(*point, self.air_region, self.workers, max_age=max_age)
+                result = (airspace.reading(*point, self.air_cache, max_age or 900)
                           if self.feeds["PurpleAir"] else {"status": "disabled"})
                 if result["status"] in ("disabled", "error", "busy"):
                     status = "503 Service Unavailable"

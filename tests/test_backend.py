@@ -48,9 +48,9 @@ def fixture(host, path, params=None, headers=None):
                 "events": [{"status": "ACTIVE", "headline": "Ramp closed", "url": TOKEN,
                             "areas": [{"name": "San Francisco"}], "roads": [{"name": "US-101"}]},
                            {"status": "ARCHIVED", "headline": "Old closure"}]}
-    if path == "/v1/sensors/62233":
-        return {"sensor": {"sensor_index": 62233, "last_seen": NOW - 60,
-                           "stats": {"pm2.5_10minute": 16.6, "time_stamp": NOW - 60}}}
+    if path == "/v1/sensors":
+        return {"fields": ["pm2.5_10minute", "sensor_index", "last_seen"],
+                "data": [[16.6, 62233, NOW - 60]]}
     raise AssertionError(path)
 
 
@@ -84,7 +84,13 @@ class DashboardTests(unittest.TestCase):
         self.app = self.new_app()
 
     def new_app(self):
-        app = Dashboard()
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        with patch.dict(os.environ, PURPLEAIR_CACHE_PATH=str(Path(directory.name) / "air.sqlite3")):
+            app = Dashboard()
+        if app.air_cache:
+            app.air_cache.window = 0
+            app.air_cache.spacing = 0
         self.addCleanup(app.workers.shutdown)
         self.addCleanup(app.view_ranker.worker.shutdown)
         return app
@@ -128,8 +134,8 @@ class DashboardTests(unittest.TestCase):
                     self.assertIn(rest[0]["agency"], ("SF", "BA"))
             elif host == "api.purpleair.com":
                 self.assertEqual(rest[1], {"X-API-Key": AIR})
-                self.assertEqual(path, "/v1/sensors/62233")
-                self.assertEqual(rest[0], {"fields": "last_seen,pm2.5_10minute"})
+                self.assertEqual(path, "/v1/sensors")
+                self.assertEqual(rest[0], {"fields": "last_seen,pm2.5_10minute", "show_only": "62233", "location_type": 0})
             else:
                 self.assertEqual(host, "api.weather.gov")
                 self.assertNotIn(TOKEN, str(call))
@@ -150,7 +156,7 @@ class DashboardTests(unittest.TestCase):
                 raise OSError("Sensitive query " + TOKEN)
             if path == "/transit/servicealerts" and args[0]["agency"] == "SF":
                 return {"Entities": [{"Alert": {"HeaderText": {"Translations": [{"Text": TOKEN}]}}}]}
-            if path == "/v1/sensors/62233":
+            if path == "/v1/sensors":
                 raise sources.UpstreamError(429)
             return fixture(host, path, *args)
 
@@ -220,20 +226,26 @@ class DashboardTests(unittest.TestCase):
                 ([11, 3, 2, 1, 10], [3, 2, 1, 4]),
                 ([11, 3, 2, 1, 10.001], [3]),
                 ([2, 1], [1]),
-                ([30, 20], [1]),
+                ([30, 20], []),
                 ([], [])]:
             with self.subTest(distances=distances):
                 self.app = self.new_app()
                 records = [[i * 10, i + 1, 0, math.degrees(d / airspace.EARTH_MILES), NOW, str(i)]
                            for i, d in enumerate(distances)]
-                records += [[100, 100, 0, 0, NOW - 1800, "Stale"],
+                records += [[100, 100, 0, 0, NOW - 3600, "Stale"],
                             [None, 101, 0, 0, NOW, "Missing PM2.5"],
                             [10, 102, None, 0, NOW, "Missing location"]]
                 def in_box(host, path, params, headers):
                     self.assertEqual((host, path), ("api.purpleair.com", "/v1/sensors"))
                     self.assertEqual(params["location_type"], 0)
                     self.assertEqual(headers, {"X-API-Key": AIR})
-                    return {"fields": fields, "data": [r for r in records if params["selat"] <= r[3] <= params["nwlat"]]}
+                    if "show_only" in params:
+                        ids = list(map(int, params["show_only"].split(",")))
+                        chosen = [r for r in records if r[1] in ids]
+                    else:
+                        chosen = [r for r in records if params["selat"] <= r[3] <= params["nwlat"]]
+                    names = ["sensor_index", *params["fields"].split(",")]
+                    return {"fields": names, "data": [[r[fields.index(f)] for f in names] for r in chosen]}
                 request.side_effect = in_box
                 status, body = self.call("/api/airspace", query="lat=0&lon=0")
                 data = json.loads(body)
@@ -249,15 +261,13 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(self.call("/api/airspace", query="lat=0&lon=0")[1], body)
                 self.assertEqual(request.call_count, count)
 
-    @patch("time.monotonic")
     @patch("backend.sources.request_json")
-    def test_airspace_mixed_cache_ages(self, request, monotonic):
+    def test_airspace_mixed_cache_ages(self, request):
         lat, lon = airspace.SF
-        request.side_effect = [
-            {"fields": ["sensor_index", "latitude", "longitude", "last_seen", "pm2.5_10minute"],
-             "data": [[index, lat, lon, NOW, value] for index in range(1, 5)]}
-            for value in (10, 20, 30)
-        ]
+        request.side_effect = [{"fields": ["sensor_index", "latitude", "longitude", "last_seen", "name"],
+                                "data": [[i, lat, lon, NOW, str(i)] for i in range(1, 5)]}] + [
+            {"fields": ["sensor_index", "last_seen", "pm2.5_10minute"],
+             "data": [[i, NOW, value] for i in range(1, 5)]} for value in (10, 20, 30)]
         for age, query, calls in [
                 (0, "", 1),
                 (299, "max_age=300", 1),
@@ -270,10 +280,10 @@ class DashboardTests(unittest.TestCase):
                 (1199, "", 2),
                 (1200, "", 3)]:
             with self.subTest(elapsed=age, query=query):
-                monotonic.return_value = 10000 + age
+                self.app.air_cache.now = lambda: NOW + age
                 status, body = self.call("/api/airspace", query=query)
                 self.assertEqual(status, 200)
-                self.assertEqual(request.call_count, calls)
+                self.assertEqual(request.call_count, calls + 1)
                 self.assertEqual(json.loads(body)["pm25"], calls * 10)
 
     @patch("backend.sources.request_json")
@@ -292,6 +302,29 @@ class DashboardTests(unittest.TestCase):
         status, body = self.call("/api/airspace")
         self.assertEqual((status, json.loads(body)), (503, {"status": "disabled"}))
         request.assert_called_once()
+
+    def test_watch_and_dashboard_share_the_fixed_reading(self):
+        def provider(host,path,params=None,headers=None):
+            if host != "api.purpleair.com":
+                return fixture(host,path,params,headers)
+            fields = ["sensor_index", *params["fields"].split(",")]
+            sensor = dict(sensor_index=62233,latitude=airspace.SF[0],longitude=airspace.SF[1],
+                          name="19th & Noe",last_seen=NOW-60,**{"pm2.5_10minute":16.6})
+            if "show_only" in params:
+                return {"fields":fields,"data":[[sensor[f] for f in fields]]}
+            inside = (params["selat"] <= sensor["latitude"] <= params["nwlat"]
+                      and params["nwlng"] <= sensor["longitude"] <= params["selng"])
+            return {"fields":fields,"data":[[sensor[f] for f in fields]] if inside else []}
+
+        with patch("backend.sources.request_json",side_effect=provider) as transport:
+            dashboard = json.loads(self.call()[1])
+            fixed, = [e for e in dashboard["events"] if e["kind"] == "air"]
+            watch = json.loads(self.call("/api/airspace")[1])
+            self.assertEqual(watch["aqi"],fixed["aqi"])
+            self.assertEqual(watch["sensors"][0]["seen"],fixed["sent"])
+            reads = [c for c in transport.call_args_list if c.args[0]=="api.purpleair.com"
+                     and "show_only" in c.args[2]]
+            self.assertEqual(len(reads),1)
 
     @patch("backend.sources.request_json")
     def test_routes_and_static_boundary(self, request):

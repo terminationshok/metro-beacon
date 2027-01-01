@@ -4,6 +4,8 @@ from datetime import datetime
 from hashlib import sha256
 from http.client import HTTPSConnection
 import json
+import time
+from email.utils import parsedate_to_datetime
 import math
 import re
 from decimal import Decimal
@@ -26,9 +28,10 @@ TRAFFIC_URL = "https://511.org/realtime/traffic"
 class UpstreamError(Exception):
     """Report only the HTTP status. Optional diagnostics stay in the local CLI."""
 
-    def __init__(self, status, diagnostic=""):
+    def __init__(self, status, diagnostic="", retry_after=0):
         super().__init__(status)
         self.diagnostic = diagnostic
+        self.retry_after = retry_after
 
 
 def request_json(host, path, params=None, headers=None, diagnostic=False):
@@ -58,7 +61,14 @@ def request_json(host, path, params=None, headers=None, diagnostic=False):
                                    json.dumps(token)[1:-1]):
                         message = message.replace(secret, "[redacted]")
                 message = clean("".join(c if c.isprintable() else " " for c in message))[:500]
-            raise UpstreamError(response.status, message)
+            retry = 0
+            if host == "api.purpleair.com":
+                raw = response.getheader("Retry-After") or ""
+                try:
+                    retry = int(raw) if raw.isdecimal() else parsedate_to_datetime(raw).timestamp() - time.time()
+                except (TypeError, ValueError, OverflowError):
+                    pass
+            raise UpstreamError(response.status, message, max(0, retry))
         body = response.read(MAX_BYTES + 1)
         if len(body) > MAX_BYTES:
             raise ValueError("Oversized response")
@@ -328,22 +338,12 @@ def pm25_aqi(value):
     return math.floor(index + 0.5), category
 
 
-def air(now, token):
-    data = request_json("api.purpleair.com", "/v1/sensors/62233",
-                        {"fields": "last_seen,pm2.5_10minute"}, {"X-API-Key": token})
-    sensor = data["sensor"]
-    if sensor["sensor_index"] != 62233:
-        raise ValueError("Unexpected sensor")
-    stats = sensor["stats"]
-    value = stats["pm2.5_10minute"]
+def air_event(value, sent):
     aqi, category = pm25_aqi(value)
-    sent = int(stats.get("time_stamp", sensor["last_seen"])) * 1000
-    if not 0 < sent <= now or sent + 1800000 <= now:
-        raise ValueError("Stale or invalid readings")
-    yield dict(
+    return dict(
         kind="air", theme="air", source="PurpleAir", local=True, key="air",
         area="19th & Noe, San Francisco", sensor=62233, aqi=aqi, pm25=value,
-        severity=category, sent=sent, end=sent + 1800000, openEnded=True,
+        severity=category, sent=sent, end=sent + 3600000, openEnded=True,
         title=f"PM2.5 AQI · {aqi}",
         summary=f"19th & Noe · {category} · 10-minute average",
         detail=f"19th & Noe (sensor 62233). 10-minute PM2.5 average: {value:.1f} µg/m³. "
